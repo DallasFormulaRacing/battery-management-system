@@ -371,7 +371,9 @@ async fn main(_spawner: Spawner) {
         let (frame, _ts) = message.parts();
         let Id::Extended(id) = frame.id() else { continue };
         let m = parse_can_id(id.as_raw());
-        if m.target != THIS_NODE {
+        // Commands come only from the host. Another node's Ping answer must never
+        // be answered, or two nodes Ping each other at full bus speed.
+        if m.target != THIS_NODE || m.source != HOST {
             continue;
         }
         let Ok(command) = BootloaderCommand::try_from(m.command) else {

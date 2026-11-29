@@ -10,10 +10,17 @@
 #define EZFD_CMD_PING   0x0040u
 #define EZFD_CMD_REBOOT 0x004Du
 #define EZFD_PRIORITY   1u
+
 /* Ping answer: [0 = bootloader / 1 = app, board]. The board byte (BMS_BOARD)
  * is the same tag as in the image header; the dashboard reads it from the
  * bootloader before it erases anything. */
 #define EZFD_PING_APP   1u
+
+/* Only the host (the CM5/Pi, ev27-can EV27_ADDR_CM5) sends ezfd commands. Other
+ * nodes' Ping answers go to the host address too, and a DAQ board receives
+ * that address as its broadcast address: answering a Ping from another node
+ * starts a Ping loop between the two at full bus speed. */
+#define EZFD_HOST_ADDR  0x01u
 
 static uint32_t ezfd_id(uint32_t prio, uint32_t target, uint32_t cmd, uint32_t src)
 {
@@ -28,6 +35,10 @@ void ev27_ezfd_rx(uint32_t ext_id, const uint8_t *data, uint8_t len)
 
     (void)data;
     (void)len;
+
+    if (src != EZFD_HOST_ADDR) {
+        return;
+    }
 
     switch (cmd) {
     case EZFD_CMD_PING: {
