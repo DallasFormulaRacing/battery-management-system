@@ -25,6 +25,7 @@ static comm_status_t pec_check(const uint8_t *rx_data, uint16_t rx_pec,
 void bms_send_command(const command_t tx_cmd) {
   command_msg_t cmd_msg;
   build_command_buffer(tx_cmd, cmd_msg);
+  asic_wakeup(NUM_IC_COUNT_CHAIN); /* e.g. SNAP after a wait for the ADC */
   spi_write(4, cmd_msg);
 }
 

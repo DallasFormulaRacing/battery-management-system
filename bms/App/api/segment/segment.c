@@ -81,7 +81,8 @@ comm_status_t adbms_init_config(cell_asic_ctx_t *asic_ctx) {
         set_uv_voltage_threshold(g_voltage_cfg.undervoltage_threshold_v);
   }
 
-  asic_wakeup(asic_ctx->ic_count);
+  /* also runs when an IC stopped answering, so it may be asleep */
+  asic_wakeup_from_sleep(asic_ctx->ic_count);
 
   RETURN_IF_ERROR(
       bms_write_data(asic_ctx, BMS_REG_CONFIG, WRCFGA, REG_GROUP_A));
@@ -204,14 +205,16 @@ comm_status_t adbms_read_fcell_voltages(cell_asic_ctx_t *asic_ctx) {
 
 /**
  * @brief read filtered cell voltages with balancing paused so voltage drop doesn't have 
- * cells read low (4ms delay plus ~1ms per IC in chain )
+ * cells read low (4ms delay plus ~6ms to read 12 ICs). The IIR filter is not
+ * reset: it would have only 2 ms to settle, so the reading would be unfiltered.
  */
 comm_status_t adbms_read_fcell_voltages_muted(cell_asic_ctx_t *asic_ctx) {
   asic_wakeup(asic_ctx->ic_count);
   bms_send_command(MUTE); 
   osDelay(2);            
   spi_adcv_command(g_cell_profile.redundant_measurement_mode,
-                   g_cell_profile.continuous_measurement, DCP_OFF, RSTF_ON,
+                   g_cell_profile.continuous_measurement, DCP_OFF,
+                   g_cell_profile.reset_filter,
                    g_cell_profile.ow_mode);
   osDelay(2);             
 

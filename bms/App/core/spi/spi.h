@@ -11,6 +11,10 @@
 #include <stdint.h>
 
 #define WAKEUP_DELAY 1 /* BMS ic wakeup delay  */
+/* ADBMS6830 timeouts, with margin (see asic_wakeup()) */
+#define ASIC_PORT_IDLE_MS 3U     /* isoSPI ports turn off after 4.3 ms min */
+#define ASIC_CORE_SLEEP_MS 1500U /* core sleeps after 1.8 s min */
+#define ASIC_PORT_READY_US 20U   /* tREADY is 10 us max */
 #define TIM_EN 1
 
 #define SPI_TIME_OUT HAL_MAX_DELAY
@@ -51,6 +55,8 @@ void stop_timer(void);
 uint32_t get_tim_count_with_reset(void);
 
 void asic_wakeup(uint8_t total_ic);
+
+void asic_wakeup_from_sleep(uint8_t total_ic);
 
 void print_over_uart(const char *str);
 
