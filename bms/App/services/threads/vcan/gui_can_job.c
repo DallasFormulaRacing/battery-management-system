@@ -53,6 +53,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan,
           .id_type = rxHeader.IdType,
           .len = (len > 8U) ? 8U : len, // clamp to 8 (can2 max)
           .rx_tick = tick,
+          .rx_time_us = now_us,
       };
       memcpy(msg.data, rx_payload, msg.len);
 

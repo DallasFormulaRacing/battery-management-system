@@ -2,7 +2,9 @@
  * The BMS's own main-bus messages (bms/submodules/ev27-can/can/main/bms.yaml):
  * the four hooks the generic tasks in ev27_can_tasks.c call.
  *
- * Data comes from hbms (program/bms.c) and g_charger (program/supervisor.c).
+ * Data comes from hbms (program/bms.c) and g_charger (program/supervisor.c),
+ * and SOC and pack current from math/soc and api/current, which do their own
+ * locking.
  * The BMS state machine updates those under bms_mutex_id, sometimes holding it
  * for tens of ms, so the TX task never waits for it: it copies what it needs
  * into a snapshot when the mutex is free and sends from the snapshot.
@@ -17,13 +19,16 @@
  *                            bit1 = thermistors
  * Status ErrorFlags (BMS):   same bits as BMS_State.FaultFlags
  */
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "bms.h"
 #include "bms_limits.h"
+#include "bms_soc.h"
 #include "config.h"
+#include "current.h"
 #include "imd.h"
 #include "main.h"
 #include "state.h"
@@ -63,13 +68,14 @@ _Static_assert(IMD_CONFIG_NOT_SEEN == EV27_MAIN_BMS_STATE_IMD_CONFIG_NOT_SEEN_CH
 /* When each message goes out, as the tick number n (10 ms each) modulo its
  * period in ticks. The phases are spread so that each tick queues at most one
  * data frame (plus Status every 500 ms), which keeps FDCAN2's 3-deep TX FIFO
- * free for the GUI. */
+ * free for the GUI. Only Soc shares a tick, with Seg6Temps once a second. */
 #define PHASE_STATE         0u   /* n % 10 */
 #define PHASE_PACK          1u   /* n % 10 */
 #define PHASE_CELL_SUMMARY  2u   /* n % 10 */
 #define PHASE_LIMITS        3u   /* n % 10 */
 #define PHASE_SEG_CELLS     4u   /* n % 20: segment i at 4 + i (4..9) */
 #define PHASE_SEG_TEMPS     14u  /* n % 100: segment i at 14 + i (14..19) */
+#define PHASE_SOC           19u  /* n % 20 */
 #define PHASE_BALANCING     34u  /* n % 100 */
 #define PHASE_CHARGING      54u  /* n % 100 */
 
@@ -370,11 +376,48 @@ static void send_pack(void)
     memset(&m, 0, sizeof(m));
     m.pack_cell_voltage = (sum_v >= 655.35f) ? 65535u : (uint16_t)(sum_v * 100.0f + 0.5f);
     m.pack_sensed_voltage = 0;   /* TODO: no pack voltage measurement on the BMS yet */
-    m.pack_current = 0;          /* TODO: CAB500 on FDCAN1 (500k work) */
-    m.state_of_charge = 0;       /* TODO: no SOC estimate yet */
-    m.current_valid = 0;
+    m.state_of_charge = (uint8_t)(bms_soc_get().pack * 200.0f + 0.5f);   /* 0 while there is no estimate */
     if (ev27_main_bms_pack_pack(buf, &m, sizeof(buf)) > 0) {
         (void)ev27_node_send(EV27_MAIN_BMS_PACK_FRAME_ID, buf, sizeof(buf));
+    }
+}
+
+/* x rounded, limited to 0..max. NaN gives 0. */
+static uint32_t to_raw(float x, uint32_t max)
+{
+    if (!(x > 0.0f)) {
+        return 0;
+    }
+    return (x >= (float)max) ? max : (uint32_t)(x + 0.5f);
+}
+
+/* From RAM. A message for the flash log comes later. */
+static void send_soc(void)
+{
+    const bms_soc_t soc = bms_soc_get();
+    const pack_current_t cur = pack_current_get();
+    struct ev27_main_bms_soc_t m;
+    uint8_t buf[EV27_MAIN_BMS_SOC_LENGTH];
+    const uint16_t error_mv = (uint16_t)to_raw(fabsf(soc.voltage_error_V) * 1000.0f, INT16_MAX);
+
+    memset(&m, 0, sizeof(m));
+    m.estimate_valid = soc.valid ? 1u : 0u;
+    m.current_valid = cur.valid ? 1u : 0u;
+    m.temp_assumed = soc.temp_assumed ? 1u : 0u;
+    m.cells_used = soc.cells;
+    m.pack_soc = (uint16_t)to_raw(soc.pack * 10000.0f, 10000u);   /* 0.01 % per bit */
+    m.min_cell_soc = (uint16_t)to_raw(soc.min * 10000.0f, 10000u);
+    m.max_cell_soc = (uint16_t)to_raw(soc.max * 10000.0f, 10000u);
+    m.avg_cell_soc = (uint16_t)to_raw(soc.avg * 10000.0f, 10000u);
+    m.soc_uncertainty = (uint16_t)to_raw(soc.sigma * 10000.0f, 10000u);
+    m.min_soc_index = soc.min_index;
+    m.max_soc_index = soc.max_index;
+    m.voltage_error = (int16_t)((soc.voltage_error_V < 0.0f) ? -(int32_t)error_mv : (int32_t)error_mv);
+    m.ah_discharged = to_raw(cur.discharged_Ah * 1000.0f, 0xFFFFFFu);   /* 1 mAh per bit */
+    m.ah_charged = to_raw(cur.charged_Ah * 1000.0f, 0xFFFFFFu);
+    m.current_lost_time = (uint16_t)to_raw(cur.lost_s * 10.0f, UINT16_MAX);
+    if (ev27_main_bms_soc_pack(buf, &m, sizeof(buf)) > 0) {
+        (void)ev27_node_send(EV27_MAIN_BMS_SOC_FRAME_ID, buf, sizeof(buf));
     }
 }
 
@@ -613,6 +656,9 @@ void ev27_device_tick(uint32_t n)
     }
     if (temps_phase >= PHASE_SEG_TEMPS && temps_phase < PHASE_SEG_TEMPS + EV27_SEGMENTS) {
         send_seg_temps(temps_phase - PHASE_SEG_TEMPS);
+    }
+    if (EVERY(n, EV27_MAIN_BMS_SOC_CYCLE_TIME_MS, PHASE_SOC)) {
+        send_soc();
     }
     if (EVERY(n, EV27_MAIN_BMS_BALANCING_CYCLE_TIME_MS, PHASE_BALANCING)) {
         send_balancing();

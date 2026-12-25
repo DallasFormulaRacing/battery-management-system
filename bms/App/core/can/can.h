@@ -36,6 +36,7 @@ typedef struct {
   uint8_t data[8];
   uint32_t len;
   uint32_t rx_tick;
+  uint32_t rx_time_us; /* ev27_port_time_us() when it arrived */
 } can2_msg_t;
 
 void can2_hardware_init(void);

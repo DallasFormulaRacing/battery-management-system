@@ -1,15 +1,18 @@
 #include "bms.h"
 #include "bms_comms.h"
 #include "bms_enums.h"
+#include "bms_soc.h"
 #include "bms_types.h"
 #include "charger.h"
 #include "cmsis_os2.h"
 #include "config.h"
+#include "current.h"
 #include "parse.h"
 #include "segment.h"
 #include "spi.h"
 #include "stm32g4xx_hal.h"
 #include "thermistor.h"
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -158,6 +161,46 @@ bool bms_readings_failing(void) {
 
 uint32_t bms_chain_reinit_count(void) { return s_reinit_count; }
 
+/* ---- State of charge --------------------------------------------------------- */
+
+/* Pack current when the cells were last read. It is taken just before the read:
+ * the 10 Hz filter makes the voltages about 16 ms old, and the latest CAB 500
+ * frame is about that old too, so the two belong together. */
+static coulomb_step_t s_current_at_read;
+
+/* One estimator step per measurement pass, with that pass's readings. A cell
+ * whose reading failed only has its Ah counted. */
+static void soc_step(void) {
+  static float volts[NUM_CELL_USING];
+  static float temps[NUM_CELL_USING];
+  static bool temps_seen[NUM_IC_COUNT_CHAIN];
+
+  for (uint32_t ic = 0; ic < NUM_IC_COUNT_CHAIN; ic++) {
+    const cell_asic_ctx_t *a = &hbms.asic[ic];
+    float sum = 0.0F;
+    uint32_t n = 0;
+
+    /* The mean of the IC's thermistors: which cell each one sits on is not
+     * known here. After a failed read thermistor[] keeps its last good values. */
+    temps_seen[ic] = temps_seen[ic] || s_temps_valid[ic];
+    for (uint32_t k = 0; temps_seen[ic] && k < NUM_THERM_PER_SEGMENT; k++) {
+      const float t = a->thermistor[k];
+      if (a->thermistor_fault_status[k] != OPEN_WIRE_FAULT && t > -40.0F && t < 100.0F) {
+        sum += t;
+        n++;
+      }
+    }
+    for (uint32_t k = 0; k < NUM_CELLS_PER_SEGMENT; k++) {
+      const uint32_t cell = ic * NUM_CELLS_PER_SEGMENT + k;
+      volts[cell] = s_cells_valid[ic] ? convert_voltage_human_readable(
+                                            a->filt_cell.filt_cell_voltages_array[k])
+                                      : NAN;
+      temps[cell] = (n > 0U) ? sum / (float)n : NAN;
+    }
+  }
+  bms_soc_step(volts, temps, &s_current_at_read);
+}
+
 /* ---- Measurement checks ----------------------------------------------------- */
 
 /*
@@ -253,6 +296,7 @@ bms_fault_t therm_open_wire_check() {
  * BMS_PEC_FAIL_LIMIT failed cell readings in a row, else no error.
  */
 bms_fault_t cell_voltage_in_range_check() {
+  s_current_at_read = pack_current_take();
   (void)adbms_read_fcell_voltages_muted(hbms.asic);
   const bms_fault_t pec = count_reading(READ_CELL, check_ics(READ_CELL, s_cells_valid));
 
@@ -417,6 +461,7 @@ static bms_fault_t run_checks(void) {
 
 bms_fault_t bms_run_measurement_checks(void) {
   const bms_fault_t f = run_checks();
+  soc_step();
   reinit_if_due();
   return f;
 }
@@ -446,6 +491,7 @@ void measure_during_fault() {
   }
   (void)cell_voltage_in_range_check();
   (void)therm_temp_in_range_check();
+  soc_step();
   reinit_if_due();
   osMutexRelease(bms_mutex_id);
 }

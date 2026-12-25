@@ -5,13 +5,14 @@
  *   - is copied to the main bus if ev27-can lists it in EV27_FORWARD_TB_TO_MAIN
  *     (can/main/forward_tb.yaml). The copy keeps the tb ID (11- or 29-bit) and
  *     the payload, so a frame looks the same on both buses.
- *   - goes to the IMD and Elcon handlers.
+ *   - goes to the IMD, Elcon and pack current (CAB 500) handlers.
  * Between frames (at least every 10 ms) it runs the IMD threshold check and
  * the FDCAN1 bus-off recovery.
  */
 #include "can2_job.h"
 #include "can.h"
 #include "cmsis_os2.h"
+#include "current.h"
 #include "elcon_comms.h"
 #include "ev27_forward_main.h"
 #include "ev27_node.h"
@@ -64,6 +65,9 @@ static void forward_to_main(const can2_msg_t *msg, uint32_t now_ms) {
 static void process_can2_protocols(const can2_msg_t *msg, uint32_t now_ms) {
   imd_rx(msg->id, msg->id_type == FDCAN_EXTENDED_ID, msg->data,
          (uint8_t)msg->len, now_ms);
+
+  pack_current_rx(msg->id, msg->id_type == FDCAN_EXTENDED_ID, msg->data,
+                  (uint8_t)msg->len, msg->rx_time_us, msg->rx_tick);
 
   if (msg->id == ELCON_HEARTBEAT_CAN_ID) {
     elcon_handle_heartbeat(msg);

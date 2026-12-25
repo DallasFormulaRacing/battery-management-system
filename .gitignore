@@ -1,5 +1,9 @@
 # Build artifacts
 bms/build/
+
+# SOC cell tables: made from licensed Batemo data, this repo is public
+bms/App/math/soc/private/
+**/ev27_bms_tables.*
 /*.o
 /*.elf
 /*.hex
