@@ -9,6 +9,7 @@
 #include "data.h"
 #include "parse.h"
 #include "spi.h"
+#include <stdbool.h>
 
 /**
  * @group Configuration functions
@@ -35,7 +36,9 @@ comm_status_t adbms_read_avgcell_voltages(cell_asic_ctx_t *asic_ctx);
 
 comm_status_t adbms_start_fcell_voltage_measurement(cell_asic_ctx_t *asic_ctx);
 comm_status_t adbms_read_fcell_voltages(cell_asic_ctx_t *asic_ctx);
-comm_status_t adbms_read_fcell_voltages_muted(cell_asic_ctx_t *asic_ctx);
+/* C-ADC with the 6830 pausing PWM itself (ADCV DCP = 0), see segment.c */
+#define ADBMS_REDUNDANT_CONVERSION_MS 10U /* single-shot RD = 1: 8 ms typical */
+comm_status_t adbms_read_fcell_voltages_dcp_off(cell_asic_ctx_t *asic_ctx, bool balancing);
 
 /*
  * @group Reading AUX ADC measurement types
@@ -50,6 +53,8 @@ comm_status_t adbms_read_aux_open_wire(cell_asic_ctx_t *asic_ctx);
  * @group Retrieve status registers
  */
 comm_status_t adbms_read_status_registers(cell_asic_ctx_t *asic_ctx);
+comm_status_t adbms_read_status_a_c(cell_asic_ctx_t *asic_ctx);
+comm_status_t adbms_clear_status_flags(cell_asic_ctx_t *asic_ctx);
 comm_status_t adbms_check_rdstatc_err_fn(cell_asic_ctx_t *asic_ctx);
 
 /*

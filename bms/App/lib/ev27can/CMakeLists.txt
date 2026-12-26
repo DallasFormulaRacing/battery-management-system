@@ -9,8 +9,10 @@
 # To move to a new database version:
 #   cd bms/submodules/ev27-can && git fetch --tags && git checkout vX.Y.Z
 #   cd ../../.. && git add bms/submodules/ev27-can   (then commit)
+# To try an ev27-can that is not released yet, without touching the submodule:
+#   cmake --preset <preset> -DEV27_CAN_DIR=<path to an ev27-can checkout>
 
-set(EV27_CAN_DIR "${CMAKE_SOURCE_DIR}/submodules/ev27-can")
+set(EV27_CAN_DIR "${CMAKE_SOURCE_DIR}/submodules/ev27-can" CACHE PATH "ev27-can checkout to build with")
 
 if(NOT EXISTS "${EV27_CAN_DIR}/generated/c/ev27_main.c")
   message(FATAL_ERROR

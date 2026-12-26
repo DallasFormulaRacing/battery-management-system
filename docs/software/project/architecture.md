@@ -67,7 +67,6 @@ is a helper library containing pure functions. it transforms the data into somet
 
 ```
 math
-├── cb
 ├── pec
 ├── soc
 └── thermal
@@ -83,7 +82,6 @@ it has a naming similarity (in terms of hardware/sensors) with `lib` and I want 
 
 ```
 api
-├── charger
 ├── current
 ├── interface
 ├── packvolt
@@ -104,7 +102,6 @@ is the orchestrator. it makes decisions based on high-level data provided by the
 .
 ├── App
 │   ├── api
-│   │   ├── charger
 │   │   ├── current
 │   │   ├── interface
 │   │   ├── packvolt
@@ -123,7 +120,6 @@ is the orchestrator. it makes decisions based on high-level data provided by the
 │   │   ├── ev27can
 │   │   └── imd
 │   ├── math
-│   │   ├── cb
 │   │   ├── pec
 │   │   ├── soc
 │   │   └── thermal
@@ -139,7 +135,6 @@ is the orchestrator. it makes decisions based on high-level data provided by the
 │       ├── Inc
 │       └── Src
 ├── Tests
-│   ├── CellBalancing
 │   ├── FFF
 │   └── Thermistor
 ├── build

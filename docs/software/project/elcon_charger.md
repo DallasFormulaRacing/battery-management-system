@@ -17,7 +17,7 @@ DBC: [`dbc/elcon_tc_hk_l.dbc`](dbc/elcon_tc_hk_l.dbc). Code: `bms/App/lib/elcon`
 | Name                       | Hex      | Description                        | DLC   | Period | Data Description                    |
 | -------------------------- | -------- |  ---------------------------------- | ----- | ----- | ----------------------------------- |
 | BMS_TO_ELCON_CHARGER | `0x1806E5F4` | Send charge limits and start/stop controls to Elcon Charger | 8 | 200ms | `0-1` max voltage 0.1 V/bit, `2-3` max current 0.1 A/bit, `4` control (0 start, 1 stop), `5-7` reserved |
-| ELCON_CHARGER_STATUS | `0x1806E5F4` | Elcon Charger's cyclical message power and status  | 8 | 1000ms |`0-1` output voltage 0.1 V/bit, `2-3` output current 0.1 A/bit (bit 15 = 1 discharging), `4` status, `5-7` reserved |
+| ELCON_CHARGER_STATUS | `0x18FF50E5` | Elcon Charger's cyclical message power and status  | 8 | 1000ms |`0-1` output voltage 0.1 V/bit, `2-3` output current 0.1 A/bit (bit 15 = 1 discharging), `4` status, `5-7` reserved |
 | -------- | -------- | Charger Status Byte, `1` = fault | 1 | 1000ms | `0` = HW Fault, `1` Over Temperature, `2` AC Voltage Wrong, `3` Battery not connected, `4` BMS Communication timeout (>5sec), `5`|
 
 
@@ -37,3 +37,10 @@ If the charger gets no request for 5sec, it sets sets comm fault status bit high
   BMS fault) `charger_supervisor_stop` sends an explicit stop frame instead of
   waiting for the charger's 5 s timeout.
 - A status broadcast older than 5 s blocks charging (`is_elcon_ready`).
+- A charger fault (any status bit) never faults the BMS or opens the shutdown
+  circuit, only a BMS fault does. The charging FSM goes to `STANDBY`, from
+  balancing too, and keeps sending the 0 V / 0 A stop request as the keep-alive.
+  When the status is clear again it asks for power by itself, as long as the
+  dashboard's session is still active.
+- The charger's frames are forwarded to the main bus in every BMS state, `Fault`
+  included, so the dashboard can show the charger's own fault.

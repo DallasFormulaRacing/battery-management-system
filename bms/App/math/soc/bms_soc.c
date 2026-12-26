@@ -73,7 +73,7 @@ static void start_cell(uint32_t cell, float v, float t, const coulomb_step_t *cu
   s_count++;
 }
 
-void bms_soc_step(const float *V, const float *T, const coulomb_step_t *cur) {
+void bms_soc_step(const float *V, const float *T, const float *bleed, const coulomb_step_t *cur) {
   const float n_parallel = (float)EV27_LIMITS.n_parallel;
   bms_soc_t out = {0};
 
@@ -87,7 +87,9 @@ void bms_soc_step(const float *V, const float *T, const coulomb_step_t *cur) {
       widen(s, cur->lost_s);
     }
     if (cur->sample.dt > 0.0F) {
-      ev27_soc_step(&EV27_TABLES, s, cur->sample.I_avg / n_parallel, v,
+      /* I > 0 charges. I_now stays without the bleed: PWM is off while the
+       * voltages are sampled. */
+      ev27_soc_step(&EV27_TABLES, s, (cur->sample.I_avg - bleed[cell]) / n_parallel, v,
                     temp_or_assumed(T[cell]), cur->sample.dt,
                     cur->sample.I_now / n_parallel);
       if (fabsf(s->innov) > fabsf(out.voltage_error_V)) {
@@ -133,9 +135,10 @@ void bms_soc_step(const float *V, const float *T, const coulomb_step_t *cur) {
 
 #else /* no cell tables in this build */
 
-void bms_soc_step(const float *V, const float *T, const coulomb_step_t *cur) {
+void bms_soc_step(const float *V, const float *T, const float *bleed, const coulomb_step_t *cur) {
   (void)V;
   (void)T;
+  (void)bleed;
   (void)cur;
 }
 

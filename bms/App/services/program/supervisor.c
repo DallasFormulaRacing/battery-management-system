@@ -1,6 +1,6 @@
 #include "supervisor.h"
+#include "balancing.h"
 #include "bms_limits.h"
-#include "charger.h"
 #include "cmsis_os2.h"
 #include "config.h"
 #include "parse.h"
@@ -49,8 +49,7 @@ static void update_reported_output(charger_t *charger_ctx);
 static bool is_pack_full(void);
 static bool is_pack_okay(void);
 static bool is_elcon_ready(charger_t *charger_ctx);
-static bool is_elcon_okay(charger_t *charger_ctx);
-static bool pack_needs_balancing(bool refresh);
+static bool pack_needs_balancing(void);
 
 typedef void (*charging_handler_t)(charger_t *charger_ctx);
 
@@ -134,6 +133,7 @@ void charger_supervisor_stop(charger_t *charger_ctx) {
   }
 
   clear_charge_command(charger_ctx);
+  cb_request_stop_charger_session();
 
   /* the next session has to send its own setpoint */
   invalidate_setpoint(charger_ctx);
@@ -148,15 +148,18 @@ void charger_supervisor_stop(charger_t *charger_ctx) {
 
 /**************** CHARGING FSM State functions ****************/
 
-static inline bool is_okay(charger_t *charger_ctx) {
-  return is_pack_okay() && is_elcon_okay(charger_ctx);
-}
+/*
+ * Only a BMS fault goes to CHARGING_STATE_FAULT, which opens the shutdown
+ * circuit. A charger that reports a fault or goes silent just isn't permitted
+ * (is_elcon_ready): the FSM waits in STANDBY, keeps sending the 0 V / 0 A stop
+ * request, and asks for power again by itself once the charger is OK.
+ */
 
 void charging_state_standby(charger_t *charger_ctx) {
   /* charger must stay off while idle */
   clear_charge_command(charger_ctx);
 
-  if (!is_okay(charger_ctx)) {
+  if (!is_pack_okay()) {
     charging_fsm_transition(charger_ctx, CHARGING_STATE_FAULT);
   } 
   
@@ -170,7 +173,7 @@ void charging_state_ready2charge(charger_t *charger_ctx) {
   /* no power request until REQUEST4POWER */
   clear_charge_command(charger_ctx);
 
-  if (!is_okay(charger_ctx)) {
+  if (!is_pack_okay()) {
     charging_fsm_transition(charger_ctx, CHARGING_STATE_FAULT);
   } 
   
@@ -178,8 +181,9 @@ void charging_state_ready2charge(charger_t *charger_ctx) {
     charging_fsm_transition(charger_ctx, CHARGING_STATE_STANDBY);
   } 
   
-  else if (pack_needs_balancing(true)) {
+  else if (pack_needs_balancing()) {
     /* cell spread above limit so balance before requesting power */
+    cb_request_charger_session();
     charging_fsm_transition(charger_ctx, CHARGING_STATE_BALANCING);
   } 
   
@@ -190,7 +194,7 @@ void charging_state_ready2charge(charger_t *charger_ctx) {
 }
 
 void charging_state_request4power(charger_t *charger_ctx) {
-  if (!is_okay(charger_ctx)) {
+  if (!is_pack_okay()) {
     clear_charge_command(charger_ctx);
     charging_fsm_transition(charger_ctx, CHARGING_STATE_FAULT);
   } 
@@ -201,9 +205,10 @@ void charging_state_request4power(charger_t *charger_ctx) {
     charging_fsm_transition(charger_ctx, CHARGING_STATE_STANDBY);
   } 
   
-  else if (pack_needs_balancing(true)) {
+  else if (pack_needs_balancing()) {
     /* imbalance while charging so stop charger and balance */
     clear_charge_command(charger_ctx);
+    cb_request_charger_session();
     charging_fsm_transition(charger_ctx, CHARGING_STATE_BALANCING);
   } 
   
@@ -217,23 +222,20 @@ void charging_state_balancing(charger_t *charger_ctx) {
   /* charger must stay off while balancing */
   clear_charge_command(charger_ctx);
 
-  if (!is_okay(charger_ctx) || (hbms.asic == NULL || hbms.pcb == NULL)) {
-    /* cannot safely balance without asic/pcb context */
+  if (!is_pack_okay()) {
+    cb_request_stop_charger_session();
     charging_fsm_transition(charger_ctx, CHARGING_STATE_FAULT);
   } 
   
   else if (!is_charging_permitted(charger_ctx)) {
     /* soft deny so abort balancing */
+    cb_request_stop_charger_session();
     charging_fsm_transition(charger_ctx, CHARGING_STATE_STANDBY);
   } 
   
-  else {
-    cell_delta_policy_enforcer(hbms.asic, hbms.pcb);
-
-    if (!pack_needs_balancing(true)) {
-      /* pack within delta limit so resume charge sequence */
-      charging_fsm_transition(charger_ctx, CHARGING_STATE_READY2CHARGE);
-    }
+  else if (!cb_busy()) {
+    /* session over (balancing.c runs it) so resume charge sequence */
+    charging_fsm_transition(charger_ctx, CHARGING_STATE_READY2CHARGE);
   }
 }
 
@@ -281,10 +283,10 @@ bms_fault_t charger_supervisor_fsm(charger_t *charger_ctx) {
 /**************** CHARGING FSM Helper functions ****************/
 
 /**
- * @brief checks if the elcon charger status can message is fresh and not
- * reporting a startup failure
+ * @brief checks if the elcon charger status can message is fresh and no fault
+ * bit is set (hardware, temperature, AC input, battery, comm timeout)
  *
- * @return true if elcon status is fresh and no startup failure
+ * @return true if elcon status is fresh and reports no fault
  * @return false otherwise
  */
 static bool is_elcon_ready(charger_t *charger_ctx) {
@@ -299,19 +301,6 @@ static bool is_elcon_ready(charger_t *charger_ctx) {
   }
 
   return status.charger_OKAY && !status.starting_state;
-}
-
-/**
- * @brief true when elcon reports no hardware safety faults
- *
- * ignores stale heartbeat, starting_state, and comm_state
- */
-static bool is_elcon_okay(charger_t *charger_ctx) {
-  int32_t lock = osKernelLock();
-  elcon_status_t status = charger_ctx->elcon->heartbeat_msg;
-  (void)osKernelRestoreLock(lock);
-
-  return !status.hw && !status.temp && !status.input_voltage;
 }
 
 /**
@@ -357,26 +346,11 @@ static bool is_pack_okay(void) {
 }
 
 /**
- * @brief checks if the pack needs balancing by looking at the difference between the highest and lowest cell voltage
- * the refresh flag is used to refresh the cell voltages and deltas from the asic and pcb
- * @return true if the pack needs balancing
- * @return false otherwise
+ * @brief true when the charger should stop and balance: the spread is above the
+ * dashboard's limit, and the last session did not just give up
  */
-static bool pack_needs_balancing(bool refresh) {
-  if (hbms.asic == NULL || hbms.pcb == NULL) {
-    return false;
-  }
-
-  if (refresh) {
-    copy_cell_voltages(hbms.asic, hbms.pcb);
-    find_cell_deltas(hbms.pcb);
-  }
-
-  voltage_readings_t spread =
-      (voltage_readings_t)(hbms.pcb->highest_cell.cell_voltage -
-                           hbms.pcb->lowest_cell.cell_voltage);
-
-  return spread > hbms.pcb->config.maximum_cell_delta_allowed;
+static bool pack_needs_balancing(void) {
+  return cb_charger_may_start() && cb_pack_needs_balancing();
 }
 
 /**

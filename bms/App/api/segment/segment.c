@@ -204,23 +204,33 @@ comm_status_t adbms_read_fcell_voltages(cell_asic_ctx_t *asic_ctx) {
 }
 
 /**
- * @brief read filtered cell voltages with balancing paused so voltage drop doesn't have 
- * cells read low (4ms delay plus ~6ms to read 12 ICs). The IIR filter is not
- * reset: it would have only 2 ms to settle, so the reading would be unfiltered.
+ * @brief Starts a C-ADC conversion and reads the filtered cell voltages without
+ * the balance current in them.
+ *
+ * ADCV with RD = 1 and DCP = 0: the 6830 turns PWM discharge off by itself while
+ * the redundant C-ADC / S-ADC conversion runs (datasheet Table 19), and the
+ * C-pin filter (200 ohm, 10 nF) settles well inside that pause, so there is no
+ * MUTE / UNMUTE. The IIR filter is not reset: it would have only a few ms to
+ * settle, so the reading would be unfiltered.
+ *
+ * balancing = false: continuous conversions, read after 2 ms. With RD = 1 and
+ *   DCP = 0, CONT = 1 keeps PWM off, so this is only for when nothing is
+ *   balancing.
+ * balancing = true: one single-shot redundant conversion (8 ms typical). PWM is
+ *   off for that time and starts again on its own afterwards.
  */
-comm_status_t adbms_read_fcell_voltages_muted(cell_asic_ctx_t *asic_ctx) {
+comm_status_t adbms_read_fcell_voltages_dcp_off(cell_asic_ctx_t *asic_ctx, bool balancing) {
   asic_wakeup(asic_ctx->ic_count);
-  bms_send_command(MUTE); 
-  osDelay(2);            
-  spi_adcv_command(g_cell_profile.redundant_measurement_mode,
-                   g_cell_profile.continuous_measurement, DCP_OFF,
-                   g_cell_profile.reset_filter,
-                   g_cell_profile.ow_mode);
-  osDelay(2);             
-
-  comm_status_t status = adbms_read_fcell_voltages(asic_ctx);
-  bms_send_command(UNMUTE);
-  return status;
+  if (balancing) {
+    spi_adcv_command(RD_ON, SINGLE, DCP_OFF, g_cell_profile.reset_filter, OW_OFF_ALL_CH);
+    osDelay(ADBMS_REDUNDANT_CONVERSION_MS);
+  } else {
+    spi_adcv_command(g_cell_profile.redundant_measurement_mode,
+                     g_cell_profile.continuous_measurement, DCP_OFF,
+                     g_cell_profile.reset_filter, g_cell_profile.ow_mode);
+    osDelay(2);
+  }
+  return adbms_read_fcell_voltages(asic_ctx);
 }
 
 comm_status_t adbms_start_aux_voltage_measurement(cell_asic_ctx_t *asic_ctx) {
@@ -295,6 +305,50 @@ comm_status_t adbms_read_raux_voltages(cell_asic_ctx_t *asic_ctx) {
   asic_wakeup(asic_ctx->ic_count);
   return read_groups(asic_ctx, BMS_REG_REDUNDANT_AUX_VOLT, reads,
                      GROUP_COUNT(reads));
+}
+
+/**
+ * @brief Reads status register groups A (VREF2, ITMP) and C (fault flags).
+ *
+ * Starts no conversion: VREF2 and ITMP come from the last aux conversion of all
+ * channels (adbms_start_aux_voltage_measurement()). Afterwards
+ * bms_pec_flag(BMS_REG_STATUS) is 1 on every IC whose frame failed.
+ */
+comm_status_t adbms_read_status_a_c(cell_asic_ctx_t *asic_ctx) {
+  static const group_read_t reads[] = {
+      {RDSTATA, REG_GROUP_A},
+      {RDSTATC, REG_GROUP_C},
+  };
+
+  asic_wakeup(asic_ctx->ic_count);
+  return read_groups(asic_ctx, BMS_REG_STATUS, reads, GROUP_COUNT(reads));
+}
+
+/**
+ * @brief Clears every status register C flag on every IC (CLRFLAG, a 1 bit
+ * clears that flag).
+ */
+comm_status_t adbms_clear_status_flags(cell_asic_ctx_t *asic_ctx) {
+  for (uint8_t ic = 0; ic < asic_ctx->ic_count; ic++) {
+    clearflag_reg_t *clr = &asic_ctx[ic].clr_flag;
+    clr->CL_CSxFLT = 0xFFFFU;
+    clr->CL_SMED = 1U;
+    clr->CL_SED = 1U;
+    clr->CL_CMED = 1U;
+    clr->CL_CED = 1U;
+    clr->CL_VDUV = 1U;
+    clr->CL_VDOV = 1U;
+    clr->CL_VAUV = 1U;
+    clr->CL_VAOV = 1U;
+    clr->CL_OSCCHK = 1U;
+    clr->CL_TMODE = 1U;
+    clr->CL_THSD = 1U;
+    clr->CL_SLEEP = 1U;
+    clr->CL_SPIFLT = 1U;
+    clr->CL_VDEL = 1U;
+    clr->CL_VDE = 1U;
+  }
+  return bms_write_data(asic_ctx, BMS_CMD_CLRFLAG, CLRFLAG, NO_REG_GROUP);
 }
 
 comm_status_t adbms_read_status_registers(cell_asic_ctx_t *asic_ctx) {

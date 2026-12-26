@@ -41,7 +41,7 @@ Portability is a core requirement. Moving to a different microcontroller or vend
 
 Each layer answers a different question. Lower layers define how something is done. Upper layers define what should happen. As code moves upward, it becomes more declarative and less concerned-imperative. SPI transactions become structured data. Hardware states become logical states.
 
-An example of this is calling a high level superloop such as the cell balancing policy enforcer vs calling a low-level parsing function.
+An example of this is calling a high level superloop such as the balancing session (`cb_run()`) vs calling a low-level parsing function.
 
 The intent is to make incorrect usage difficult and correct usage boring. In the image below, "spec" means specific to. For example, the CMSIS library is specific to all Cortex microcontrollers, while HAL is specific only to the STM32 microcontroller.
 

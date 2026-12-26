@@ -1,12 +1,13 @@
 #include "bms.h"
+#include "balancing.h"
 #include "bms_comms.h"
 #include "bms_enums.h"
 #include "bms_soc.h"
 #include "bms_types.h"
-#include "charger.h"
 #include "cmsis_os2.h"
 #include "config.h"
 #include "current.h"
+#include "ic_diag.h"
 #include "parse.h"
 #include "segment.h"
 #include "spi.h"
@@ -20,8 +21,6 @@ extern osMutexId_t bms_mutex_id;
 
 cell_asic_ctx_t asic[NUM_IC_COUNT_CHAIN];
 uint8_t write_buffer[WRITE_SIZE];
-
-static pcb_ctx_t g_pcb;
 
 static bms_cfg_t g_bms_cfg = {
     .adc = &g_cell_profile,
@@ -39,7 +38,6 @@ bms_handler_t hbms = {
             .state_entry_tick = 0,
         },
     .asic = asic,
-    .pcb = &g_pcb,
 };
 
 /* ---- isoSPI reading health -------------------------------------------------
@@ -112,6 +110,7 @@ static void reinit_chain(void) {
   (void)adbms_init_config(hbms.asic);
   (void)adbms_start_aux_voltage_measurement(hbms.asic);
   (void)adbms_clear_all_pwm(hbms.asic);
+  cb_pwm_cleared();
   (void)adbms_start_cell_voltage_measurement(hbms.asic);
   s_reinit_count++;
 }
@@ -166,11 +165,26 @@ uint32_t bms_chain_reinit_count(void) { return s_reinit_count; }
  * frame is about that old too, so the two belong together. */
 static coulomb_step_t s_current_at_read;
 
+/* The balance resistors sit across the cell on the segment board, so their
+ * current is not in the CAB 500's. */
+#define BALANCE_R_OHM 20.0F
+#define BALANCE_NOMINAL_V 3.6F /* for a cell without a good reading */
+
+/* Average current the balance resistor takes out of one parallel group, A.
+ * The estimate: PWM duty x V / R. It leaves out the FET and the short pauses
+ * while the cells are measured. */
+static float balance_current(pwm_duty_cycle_t duty, float cell_V) {
+  const float v = (cell_V > 2.0F && cell_V < 4.35F) ? cell_V : BALANCE_NOMINAL_V;
+
+  return ((float)duty / (float)PWM_100_0_PERCENT_DUTY_CYCLE) * v / BALANCE_R_OHM;
+}
+
 /* One estimator step per measurement pass, with that pass's readings. A cell
  * whose reading failed only has its Ah counted. */
 static void soc_step(void) {
   static float volts[NUM_CELL_USING];
   static float temps[NUM_CELL_USING];
+  static float bleed[NUM_CELL_USING];
   static bool temps_seen[NUM_IC_COUNT_CHAIN];
 
   for (uint32_t ic = 0; ic < NUM_IC_COUNT_CHAIN; ic++) {
@@ -194,9 +208,10 @@ static void soc_step(void) {
                                             a->filt_cell.filt_cell_voltages_array[k])
                                       : NAN;
       temps[cell] = (n > 0U) ? sum / (float)n : NAN;
+      bleed[cell] = balance_current(a->pwm_ctl_a.pwm_a_ctl_array[k], volts[cell]);
     }
   }
-  bms_soc_step(volts, temps, &s_current_at_read);
+  bms_soc_step(volts, temps, bleed, &s_current_at_read);
 }
 
 /* ---- Measurement checks ----------------------------------------------------- */
@@ -258,6 +273,11 @@ bms_fault_t therm_temp_in_range_check() {
 }
 
 bms_fault_t therm_open_wire_check() {
+#if BMS_BENCH_IGNORE_THERM_FAULTS
+  /* No NTCs on the bench: skip it and its extra aux conversion. The
+   * temperatures are still read by therm_temp_in_range_check(). */
+  return BMS_ERR_NONE;
+#endif
   bool valid[NUM_IC_COUNT_CHAIN];
 
   adbms_start_aux_voltage_measurement(hbms.asic);
@@ -295,7 +315,7 @@ bms_fault_t therm_open_wire_check() {
  */
 bms_fault_t cell_voltage_in_range_check() {
   s_current_at_read = pack_current_take();
-  (void)adbms_read_fcell_voltages_muted(hbms.asic);
+  (void)adbms_read_fcell_voltages_dcp_off(hbms.asic, cb_pwm_on());
   const bms_fault_t pec = count_reading(READ_CELL, check_ics(READ_CELL, s_cells_valid));
 
   bool cell_over_flag = false;
@@ -429,6 +449,25 @@ static bool therm_result_faults(bms_fault_t f) {
 #endif
 }
 
+/*
+ * The S-ADC reads after the 20 ohm balance resistors, so the open wire checks
+ * use DCP = 0 and the 6830 pauses the PWM for them (about 25 ms). While
+ * balancing they run once a second instead of every pass, so the cells
+ * actually get their duty cycle.
+ */
+#define CELL_OPEN_WIRE_PERIOD_BALANCING_MS 1000U
+
+static bool cell_open_wire_due(void) {
+  static uint32_t last_tick;
+  const uint32_t now = osKernelGetTickCount();
+
+  if (cb_pwm_on() && (now - last_tick) < CELL_OPEN_WIRE_PERIOD_BALANCING_MS) {
+    return false;
+  }
+  last_tick = now;
+  return true;
+}
+
 static bms_fault_t run_checks(void) {
   bms_fault_t f = cell_voltage_in_range_check();
   if (f != BMS_ERR_NONE) {
@@ -440,14 +479,16 @@ static bms_fault_t run_checks(void) {
     return f;
   }
 
-  f = cell_open_wire_check_odd();
-  if (f != BMS_ERR_NONE) {
-    return f;
-  }
+  if (cell_open_wire_due()) {
+    f = cell_open_wire_check_odd();
+    if (f != BMS_ERR_NONE) {
+      return f;
+    }
 
-  f = cell_open_wire_check_even();
-  if (f != BMS_ERR_NONE) {
-    return f;
+    f = cell_open_wire_check_even();
+    if (f != BMS_ERR_NONE) {
+      return f;
+    }
   }
 
   f = therm_open_wire_check();
@@ -458,6 +499,7 @@ static bms_fault_t run_checks(void) {
 }
 
 bms_fault_t bms_run_measurement_checks(void) {
+  ic_diag_run();
   const bms_fault_t f = run_checks();
   soc_step();
   reinit_if_due();
@@ -487,6 +529,7 @@ void measure_during_fault() {
   if (osOK != osMutexAcquire(bms_mutex_id, 1000)) {
     return;
   }
+  ic_diag_run();
   (void)cell_voltage_in_range_check();
   (void)therm_temp_in_range_check();
   soc_step();

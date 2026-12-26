@@ -13,5 +13,5 @@ target_include_directories(ev27_bms PUBLIC .)
 
 target_link_libraries(ev27_bms
     PUBLIC ev27can stm32_hal freertos fdcan
-    PRIVATE program adbms cb segment charger elcon thermal bms_limits imd current soc
+    PRIVATE program adbms segment elcon thermal bms_limits imd current soc
 )

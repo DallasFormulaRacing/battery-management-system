@@ -115,10 +115,8 @@ target_link_options(${PROJECT_NAME} PRIVATE
 target_link_libraries(${PROJECT_NAME}
     PRIVATE
         core_layer
-        cb
         adbms  
         segment
-        charger
         program    
         daemons    
         threads

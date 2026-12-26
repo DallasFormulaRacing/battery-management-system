@@ -1,4 +1,5 @@
 #include "state.h"
+#include "balancing.h"
 #include "bms.h"
 #include "bms_watchdog.h"
 #include "cmsis_os2.h"
@@ -34,8 +35,6 @@ static const state_handler_t state_handlers[] = {
 
 void bms_fsm_init(bms_handler_t *hbms) {
   charging_fsm_init(&g_charger);
-  init_cell_balancing(hbms->pcb, 67); 
-  // about 10mV (see cb.c)
 }
 
 void bms_fsm_run(bms_handler_t *hbms) {
@@ -113,6 +112,8 @@ static bool measure_pass(bms_handler_t *hbms) {
   if (status != BMS_ERR_NONE) {
     hbms->state.error_code = status;
     bms_fsm_transition(hbms, BMS_STATE_FAULT);
+  } else {
+    cb_run();
   }
   osMutexRelease(bms_mutex_id);
   return status == BMS_ERR_NONE;
@@ -203,7 +204,7 @@ void bms_state_charging(bms_handler_t *hbms) {
   }
 
   /* Same checks as Measure, every pass. Cell voltages are read with balancing
-   * paused (adbms_read_fcell_voltages_muted), so a balancing cell does not
+   * paused (adbms_read_fcell_voltages_dcp_off), so a balancing cell does not
    * read low. */
   if (!measure_pass(hbms)) {
     return;
@@ -228,6 +229,8 @@ void bms_state_fault(bms_handler_t *hbms) {
   // keep monitoring so the we can see wtf is happening
   open_shutdown_circuit();
   hard_fault_disable_openwire_on_profiles();
+
+  cb_stop(CB_STOP_BMS_FAULT);
 
   // stop balancing and restart both ADCs with open wire off, in case the
   // fault hit mid balance or mid open wire check

@@ -29,12 +29,13 @@ extern TIM_HandleTypeDef htim2;
 
 /* Main-bus 11-bit IDs the BMS receives. Everything else 11-bit is dropped in
  * hardware. Two IDs per filter, so FDCAN2 "Std Filters Nbr" (StdFiltersNbr) must
- * be at least (number of IDs + 1) / 2 = 2. The 29-bit ezfd commands have their own
+ * be at least (number of IDs + 1) / 2 = 3. The 29-bit ezfd commands have their own
  * filter in core/fdcan/fdcan.c. */
 #define EV27_RX_IDS { \
     EV27_MAIN_CM5_TIME_SYNC_FRAME_ID, \
     EV27_MAIN_CM5_COMMAND_FRAME_ID, \
     EV27_MAIN_CM5_CHARGE_CONTROL_FRAME_ID, \
+    EV27_MAIN_CM5_BALANCE_CONTROL_FRAME_ID, \
     EV27_MAIN_VCU_STATE_FRAME_ID, /* FlashAllowed, for RebootToBootloader */ \
 }
 

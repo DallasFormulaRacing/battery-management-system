@@ -1,8 +1,6 @@
 #ifndef BMS_H
 #define BMS_H
 
-#include "cb.h"
-#include "charger.h"
 #include "segment.h"
 #include "spi.h"
 #include <stdbool.h>
@@ -50,7 +48,6 @@ typedef struct {
   bms_cfg_t *config;
   bms_fsm_ctx_t state;
   cell_asic_ctx_t *asic;
-  pcb_ctx_t *pcb;
 } bms_handler_t;
 
 extern bms_handler_t hbms;

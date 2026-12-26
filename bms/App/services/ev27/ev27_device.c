@@ -24,11 +24,13 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "balancing.h"
 #include "bms.h"
 #include "bms_limits.h"
 #include "bms_soc.h"
 #include "config.h"
 #include "current.h"
+#include "ic_diag.h"
 #include "imd.h"
 #include "main.h"
 #include "state.h"
@@ -62,6 +64,23 @@ _Static_assert(IMD_CONFIG_NOT_SEEN == EV27_MAIN_BMS_STATE_IMD_CONFIG_NOT_SEEN_CH
                IMD_CONFIG_LOST == EV27_MAIN_BMS_STATE_IMD_CONFIG_LOST_CHOICE,
                "imd_config_state_t must match BMS_State.ImdConfig in bms.yaml");
 
+_Static_assert(CB_STOP_NONE == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_RUNNING_CHOICE &&
+               CB_STOP_BALANCED == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_BALANCED_CHOICE &&
+               CB_STOP_NOTHING_TO_BALANCE == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_NOTHING_TO_BALANCE_CHOICE &&
+               CB_STOP_TIMEOUT == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_TIMEOUT_CHOICE &&
+               CB_STOP_DIE_OVER_TEMP == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_DIE_OVER_TEMP_CHOICE &&
+               CB_STOP_BMS_FAULT == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_BMS_FAULT_CHOICE &&
+               CB_STOP_COMMAND == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_STOP_COMMAND_CHOICE &&
+               CB_STOP_CHARGING_STOPPED == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_CHARGING_STOPPED_CHOICE &&
+               CB_STOP_NO_CELL_DATA == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_NO_CELL_DATA_CHOICE &&
+               CB_STOP_NO_DIE_TEMP == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_NO_DIE_TEMP_CHOICE &&
+               CB_STOP_INVALID_SETTING == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STOP_REASON_INVALID_SETTING_CHOICE,
+               "cb_stop_reason_t must match BMS_CellBalancingStatus.StopReason in bms.yaml");
+_Static_assert(CB_SOURCE_NONE == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STARTED_BY_NONE_CHOICE &&
+               CB_SOURCE_COMMAND == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STARTED_BY_COMMAND_CHOICE &&
+               CB_SOURCE_CHARGER == EV27_MAIN_BMS_CELL_BALANCING_STATUS_STARTED_BY_CHARGER_CHOICE,
+               "cb_source_t must match BMS_CellBalancingStatus.StartedBy in bms.yaml");
+
 #define CELL_NOT_PRESENT ((int16_t)EV27_MAIN_BMS_SEG1_CELLS_CELL01_NOT_PRESENT_CHOICE) /* raw 0x8000 */
 #define TEMP_NOT_PRESENT ((int8_t)EV27_MAIN_BMS_SEG1_TEMPS_TEMP01_NOT_PRESENT_CHOICE)  /* -128 */
 
@@ -77,7 +96,13 @@ _Static_assert(IMD_CONFIG_NOT_SEEN == EV27_MAIN_BMS_STATE_IMD_CONFIG_NOT_SEEN_CH
 #define PHASE_SEG_TEMPS     14u  /* n % 100: segment i at 14 + i (14..19) */
 #define PHASE_SOC           19u  /* n % 20 */
 #define PHASE_BALANCING     34u  /* n % 100 */
+#define PHASE_CB_STATUS     36u  /* n % 100 */
 #define PHASE_CHARGING      54u  /* n % 100 */
+#define PHASE_IC_DIAG       74u  /* n % 100 */
+#define PHASE_IC_STATC      94u  /* n % 100, tried again up to 99 while the BMS holds the mutex */
+#define IC_STATC_TRIES      6u
+/* BMS_CellBalancingStatus goes on this long after a session ended (3 frames) */
+#define CB_STATUS_TAIL_MS   3000u
 
 #define EVERY(n, period_ms, phase) (((n) % ((period_ms) / EV27_TICK_MS)) == (phase))
 
@@ -97,6 +122,8 @@ typedef struct {
     bool     setpoint_valid;
     uint16_t requested_voltage_dv;
     uint16_t requested_current_da;
+    cb_status_t cb;
+    ic_diag_t diag[NUM_IC_COUNT_CHAIN];
 } bms_snapshot_t;
 
 static bms_snapshot_t s_snap;
@@ -141,8 +168,10 @@ static bool take_snapshot(void)
 {
     const float ov = g_voltage_cfg.overvoltage_threshold_v;
     const float uv = g_voltage_cfg.undervoltage_threshold_v;
+#if !BMS_BENCH_IGNORE_THERM_FAULTS
     const float ot = g_voltage_cfg.overtemp_threshold_c;
     const float ut = g_voltage_cfg.undertemp_threshold_c;
+#endif
     uint16_t flags = 0;
     bool any_cell = false;
     bool any_temp = false;
@@ -199,11 +228,14 @@ static bool take_snapshot(void)
             const int8_t t = temps_ok ? temp_to_i8(a->thermistor[k], a->thermistor_fault_status[k])
                                       : TEMP_NOT_PRESENT;
             s_snap.temp[ic][k] = t;
+            if (t != TEMP_NOT_PRESENT) {
+                any_temp = true;
+            }
+#if !BMS_BENCH_IGNORE_THERM_FAULTS   /* the bench has no thermistors: send no faults for them */
             if (a->thermistor_fault_status[k] == OPEN_WIRE_FAULT) {
                 flags |= FAULT_BIT(BMS_ERR_AUX_OPENWIRE);
             }
             if (t != TEMP_NOT_PRESENT) {
-                any_temp = true;
                 if ((float)t > ot) {
                     flags |= FAULT_BIT(BMS_ERR_THERM_OVER_TEMP);
                 }
@@ -211,6 +243,7 @@ static bool take_snapshot(void)
                     flags |= FAULT_BIT(BMS_ERR_THERM_UNDER_TEMP);
                 }
             }
+#endif
         }
     }
 
@@ -223,6 +256,8 @@ static bool take_snapshot(void)
     s_snap.setpoint_valid = g_charger.setpoint_valid;
     s_snap.requested_voltage_dv = g_charger.requested_voltage_dv;
     s_snap.requested_current_da = g_charger.requested_current_da;
+    s_snap.cb = cb_get_status();
+    ic_diag_get(s_snap.diag);
     (void)osMutexRelease(bms_mutex_id);
 
     s_snap.session_active = charging_session_active();
@@ -261,6 +296,11 @@ static void handle_charge_control(const ev27_rx_frame_t *fr)
     if (osMutexAcquire(bms_mutex_id, 1000) != osOK) {
         return;   /* the BMS is stuck; the dashboard's next keepalive retries */
     }
+    if (m.command == EV27_MAIN_CM5_CHARGE_CONTROL_COMMAND_KEEPALIVE_CHOICE ||
+        m.command == EV27_MAIN_CM5_CHARGE_CONTROL_COMMAND_CONNECT_CHOICE) {
+        /* not valid: the last pair stays, and charging goes on */
+        (void)cb_set_charge_deltas(m.target_delta, m.balance_above_delta);
+    }
     switch (m.command) {
     case EV27_MAIN_CM5_CHARGE_CONTROL_COMMAND_KEEPALIVE_CHOICE:
         if (!charger_setpoint_in_range(m.voltage_setpoint, m.current_setpoint)) {
@@ -285,6 +325,22 @@ static void handle_charge_control(const ev27_rx_frame_t *fr)
     s_charge_last_error = err;
 }
 
+/* CM5_BalanceControl (0x783): starts or stops a balancing session without the
+ * charger. balancing.c checks the limits; BMS_CellBalancingStatus is the answer. */
+static void handle_balance_control(const ev27_rx_frame_t *fr)
+{
+    struct ev27_main_cm5_balance_control_t m;
+
+    if (ev27_main_cm5_balance_control_unpack(&m, fr->data, fr->len) != 0) {
+        return;
+    }
+    if (m.command == EV27_MAIN_CM5_BALANCE_CONTROL_COMMAND_START_CHOICE) {
+        cb_request_start(m.duration, m.target_delta, m.min_cell_voltage);
+    } else if (m.command == EV27_MAIN_CM5_BALANCE_CONTROL_COMMAND_STOP_CHOICE) {
+        cb_request_stop(CB_STOP_COMMAND);
+    }
+}
+
 static void handle_vcu_state(const ev27_rx_frame_t *fr)
 {
     struct ev27_main_vcu_state_t m;
@@ -306,10 +362,10 @@ bool ev27_device_reboot_allowed(void)
         return false;   /* car may be driving */
     }
     /* Stop the charging session first (CM5 ChargeControl SoftStop), so the
-     * charger is told to stop rather than left to time out. Balancing only
-     * happens inside a session; the 6830s' PWM is cleared again at boot.
+     * charger is told to stop rather than left to time out. The same for a
+     * balancing session: its PWM would stay on until the 6830s are set up again.
      * Fault does not block: the AMS latch is hardware, so it stays open. */
-    return !charging_session_active();
+    return !charging_session_active() && !cb_busy();
 }
 
 void ev27_device_rx(const ev27_rx_frame_t *fr)
@@ -317,6 +373,9 @@ void ev27_device_rx(const ev27_rx_frame_t *fr)
     switch (fr->id) {
     case EV27_MAIN_CM5_CHARGE_CONTROL_FRAME_ID:
         handle_charge_control(fr);
+        break;
+    case EV27_MAIN_CM5_BALANCE_CONTROL_FRAME_ID:
+        handle_balance_control(fr);
         break;
     case EV27_MAIN_VCU_STATE_FRAME_ID:
         handle_vcu_state(fr);
@@ -544,6 +603,136 @@ static void send_balancing(void)
     }
 }
 
+static bool cb_status_due(void)
+{
+    return s_snap.cb.active ||
+           (s_snap.cb.has_run && (osKernelGetTickCount() - s_snap.cb.stop_tick) < CB_STATUS_TAIL_MS);
+}
+
+/* Everything is a raw code already (150 uV, 0.02 degC, PWM code, mV). */
+static void send_cb_status(void)
+{
+    const cb_status_t *cb = &s_snap.cb;
+    struct ev27_main_bms_cell_balancing_status_t m;
+    uint8_t buf[EV27_MAIN_BMS_CELL_BALANCING_STATUS_LENGTH];
+
+    memset(&m, 0, sizeof(m));
+    m.active = cb->active ? 1u : 0u;
+    m.stop_reason = (uint8_t)cb->stop_reason;
+    m.started_by = (uint8_t)cb->started_by;
+    m.pwm_duty = (uint8_t)cb->pwm_duty;
+    m.cells_balancing = cb->cells_balancing;
+    m.elapsed_time = cb->elapsed_s;
+    m.time_remaining = cb->remaining_s;
+    m.start_max_cell_voltage = cb->start_max_cell;
+    m.max_cell_voltage = cb->max_cell;
+    m.start_cell_delta = cb->start_delta;
+    m.cell_delta = cb->delta;
+    m.max_die_temp = cb->max_die;
+    m.avg_die_temp = cb->avg_die;
+    m.target_delta = cb->target_mv;
+    m.min_cell_voltage = cb->min_cell_mv;
+    if (ev27_main_bms_cell_balancing_status_pack(buf, &m, sizeof(buf)) > 0) {
+        (void)ev27_node_send(EV27_MAIN_BMS_CELL_BALANCING_STATUS_FRAME_ID, buf, sizeof(buf));
+    }
+}
+
+/* ICs not in the chain, or whose last status read failed: NotPresent. */
+static int16_t diag_value(uint32_t ic, bool die_temp)
+{
+    if (ic >= NUM_IC_COUNT_CHAIN || !s_snap.diag[ic].valid) {
+        return IC_DIAG_NO_VALUE;
+    }
+    return die_temp ? s_snap.diag[ic].itmp : s_snap.diag[ic].vref2;
+}
+
+static void send_ic_diagnostics(void)
+{
+    struct ev27_main_bms_ic_diagnostics_t m;
+    uint8_t buf[EV27_MAIN_BMS_IC_DIAGNOSTICS_LENGTH];
+
+    m.ic01_vref2 = diag_value(0u, false);
+    m.ic01_die_temp = diag_value(0u, true);
+    m.ic02_vref2 = diag_value(1u, false);
+    m.ic02_die_temp = diag_value(1u, true);
+    m.ic03_vref2 = diag_value(2u, false);
+    m.ic03_die_temp = diag_value(2u, true);
+    m.ic04_vref2 = diag_value(3u, false);
+    m.ic04_die_temp = diag_value(3u, true);
+    m.ic05_vref2 = diag_value(4u, false);
+    m.ic05_die_temp = diag_value(4u, true);
+    m.ic06_vref2 = diag_value(5u, false);
+    m.ic06_die_temp = diag_value(5u, true);
+    m.ic07_vref2 = diag_value(6u, false);
+    m.ic07_die_temp = diag_value(6u, true);
+    m.ic08_vref2 = diag_value(7u, false);
+    m.ic08_die_temp = diag_value(7u, true);
+    m.ic09_vref2 = diag_value(8u, false);
+    m.ic09_die_temp = diag_value(8u, true);
+    m.ic10_vref2 = diag_value(9u, false);
+    m.ic10_die_temp = diag_value(9u, true);
+    m.ic11_vref2 = diag_value(10u, false);
+    m.ic11_die_temp = diag_value(10u, true);
+    m.ic12_vref2 = diag_value(11u, false);
+    m.ic12_die_temp = diag_value(11u, true);
+    if (ev27_main_bms_ic_diagnostics_pack(buf, &m, sizeof(buf)) > 0) {
+        (void)ev27_node_send(EV27_MAIN_BMS_IC_DIAGNOSTICS_FRAME_ID, buf, sizeof(buf));
+    }
+}
+
+#define FILL_IC_STATC(m, nn, f) do {                                                                \
+    (m).ic##nn##_valid = (f).read ? 1u : 0u;                                                        \
+    (m).ic##nn##_cs_flt = (f).cs_flt;                                                               \
+    (m).ic##nn##_va_ov = ((f).flags & IC_FLAG_VA_OV) ? 1u : 0u;                                     \
+    (m).ic##nn##_va_uv = ((f).flags & IC_FLAG_VA_UV) ? 1u : 0u;                                     \
+    (m).ic##nn##_vd_ov = ((f).flags & IC_FLAG_VD_OV) ? 1u : 0u;                                     \
+    (m).ic##nn##_vd_uv = ((f).flags & IC_FLAG_VD_UV) ? 1u : 0u;                                     \
+    (m).ic##nn##_ced = ((f).flags & IC_FLAG_CED) ? 1u : 0u;                                         \
+    (m).ic##nn##_cmed = ((f).flags & IC_FLAG_CMED) ? 1u : 0u;                                       \
+    (m).ic##nn##_sed = ((f).flags & IC_FLAG_SED) ? 1u : 0u;                                         \
+    (m).ic##nn##_smed = ((f).flags & IC_FLAG_SMED) ? 1u : 0u;                                       \
+    (m).ic##nn##_vde = ((f).flags & IC_FLAG_VDE) ? 1u : 0u;                                         \
+    (m).ic##nn##_vdel = ((f).flags & IC_FLAG_VDEL) ? 1u : 0u;                                       \
+    (m).ic##nn##_spi_flt = ((f).flags & IC_FLAG_SPI_FLT) ? 1u : 0u;                                 \
+    (m).ic##nn##_sleep = ((f).flags & IC_FLAG_SLEEP) ? 1u : 0u;                                     \
+    (m).ic##nn##_thsd = ((f).flags & IC_FLAG_THSD) ? 1u : 0u;                                       \
+    (m).ic##nn##_tmod_chk = ((f).flags & IC_FLAG_TMODCHK) ? 1u : 0u;                                \
+    (m).ic##nn##_osc_chk = ((f).flags & IC_FLAG_OSCCHK) ? 1u : 0u;                                  \
+} while (0)
+
+/* Takes the flags seen since the last BMS_IcStatC, so it needs the mutex.
+ * Returns false if the BMS holds it. */
+static bool send_ic_statc(void)
+{
+    ic_flags_t f[EV27_ICS_IN_PACK];
+    struct ev27_main_bms_ic_stat_c_t m;
+    uint8_t buf[EV27_MAIN_BMS_IC_STAT_C_LENGTH];
+
+    memset(f, 0, sizeof(f));   /* ICs not in the chain */
+    if (osMutexAcquire(bms_mutex_id, 0) != osOK) {
+        return false;
+    }
+    ic_diag_take_flags(f);
+    (void)osMutexRelease(bms_mutex_id);
+
+    FILL_IC_STATC(m, 01, f[0]);
+    FILL_IC_STATC(m, 02, f[1]);
+    FILL_IC_STATC(m, 03, f[2]);
+    FILL_IC_STATC(m, 04, f[3]);
+    FILL_IC_STATC(m, 05, f[4]);
+    FILL_IC_STATC(m, 06, f[5]);
+    FILL_IC_STATC(m, 07, f[6]);
+    FILL_IC_STATC(m, 08, f[7]);
+    FILL_IC_STATC(m, 09, f[8]);
+    FILL_IC_STATC(m, 10, f[9]);
+    FILL_IC_STATC(m, 11, f[10]);
+    FILL_IC_STATC(m, 12, f[11]);
+    if (ev27_main_bms_ic_stat_c_pack(buf, &m, sizeof(buf)) > 0) {
+        (void)ev27_node_send(EV27_MAIN_BMS_IC_STAT_C_FRAME_ID, buf, sizeof(buf));
+    }
+    return true;
+}
+
 /* SegNCells / SegNTemps: six messages each with the same signals but their own
  * generated struct and pack function, so one small function per segment. */
 #define FILL_CELLS(m, c) do { \
@@ -619,6 +808,8 @@ void ev27_device_tick(uint32_t n)
 {
     const uint32_t cells_phase = n % (EV27_MAIN_BMS_SEG1_CELLS_CYCLE_TIME_MS / EV27_TICK_MS);
     const uint32_t temps_phase = n % (EV27_MAIN_BMS_SEG1_TEMPS_CYCLE_TIME_MS / EV27_TICK_MS);
+    const uint32_t statc_phase = n % (EV27_MAIN_BMS_IC_STAT_C_CYCLE_TIME_MS / EV27_TICK_MS);
+    static bool s_statc_sent = true;
     bool session_active;
 
     /* Fresh data every 100 ms, just before State. If the BMS holds the mutex,
@@ -665,6 +856,18 @@ void ev27_device_tick(uint32_t n)
     }
     if (EVERY(n, EV27_MAIN_BMS_CHARGING_CYCLE_TIME_MS, PHASE_CHARGING)) {
         send_charging();
+    }
+    if (EVERY(n, EV27_MAIN_BMS_CELL_BALANCING_STATUS_CYCLE_TIME_MS, PHASE_CB_STATUS) && cb_status_due()) {
+        send_cb_status();
+    }
+    if (EVERY(n, EV27_MAIN_BMS_IC_DIAGNOSTICS_CYCLE_TIME_MS, PHASE_IC_DIAG)) {
+        send_ic_diagnostics();
+    }
+    if (statc_phase == PHASE_IC_STATC) {
+        s_statc_sent = false;
+    }
+    if (!s_statc_sent && statc_phase >= PHASE_IC_STATC && statc_phase < PHASE_IC_STATC + IC_STATC_TRIES) {
+        s_statc_sent = send_ic_statc();
     }
 }
 

@@ -38,9 +38,11 @@ typedef struct {
 /*
  * One step, once per measurement pass, from the task that reads the cells.
  *   V, T   NUM_CELL_USING values in chain order, NAN = no good reading
+ *   bleed  what each group's balance resistor takes out of it, A, >= 0. Not in
+ *          the pack current
  *   cur    pack current, taken just before the cells were read
  */
-void bms_soc_step(const float *V, const float *T, const coulomb_step_t *cur);
+void bms_soc_step(const float *V, const float *T, const float *bleed, const coulomb_step_t *cur);
 
 /* The latest estimate. Any task. */
 bms_soc_t bms_soc_get(void);

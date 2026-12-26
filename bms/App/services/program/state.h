@@ -4,8 +4,6 @@
 #include "bms.h"
 #include "bms_enums.h"
 #include "bms_types.h"
-#include "cb.h"
-#include "charger.h"
 #include "cmsis_os2.h"
 #include "config.h"
 #include "segment.h"
