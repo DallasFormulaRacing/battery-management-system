@@ -4,11 +4,11 @@ on:
     push:
         paths:
             - "bms/**"
-            - ".github/workflows/linux.yaml"
+            - ".github/workflows/linux.yml"
     pull_request:
         paths:
             - "bms/**"
-            - ".github/workflows/linux.yaml"
+            - ".github/workflows/linux.yml"
 
 jobs:
     build:
