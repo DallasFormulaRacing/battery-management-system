@@ -122,7 +122,6 @@ target_link_libraries(${PROJECT_NAME}
         program    
         daemons    
         threads
-        gui
         ev27_bms
         ev27can
         bms_watchdog

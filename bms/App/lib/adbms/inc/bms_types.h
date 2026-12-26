@@ -33,27 +33,6 @@
 // Length of SPI receive frame
 #define ADBMS_RX_FRAME_BYTES 8
 
-// Total bytes returned by RDCVALL (cell voltages)
-#define ADBMS_RDCVALL_FRAME_SIZE 34
-
-// Total bytes returned by RDSALL (status registers)
-#define ADBMS_RDSALL_FRAME_SIZE 34
-
-// Total bytes returned by RDACALL (aux voltages)
-#define ADBMS_RDACALL_FRAME_SIZE 34
-
-// Total bytes returned by RDFCALL (filtered cells)
-#define ADBMS_RDFCALL_FRAME_SIZE 34
-
-// Total bytes returned by RDCSALL (cell+status)
-#define ADBMS_RDCSALL_FRAME_SIZE 66
-
-// Total bytes returned by RDASALL (aux+status)
-#define ADBMS_RDASALL_FRAME_SIZE 70
-
-// Total bytes returned by RDACSALL (aux+cell+status)
-#define ADBMS_RDACSALL_FRAME_SIZE 66
-
 /* ----------------------------------------------------- */
 
 typedef int16_t voltage_readings_t;

@@ -21,9 +21,8 @@ target_include_directories(stm32_hal
 add_subdirectory(adc)
 add_subdirectory(can)
 add_subdirectory(fdcan)
-add_subdirectory(i2c)
 add_subdirectory(spi)
 add_subdirectory(tim)
 
 add_library(core_layer INTERFACE)
-target_link_libraries(core_layer INTERFACE adc can fdcan i2c spi tim stm32_hal)
+target_link_libraries(core_layer INTERFACE adc can fdcan spi tim stm32_hal)

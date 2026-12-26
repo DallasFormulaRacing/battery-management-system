@@ -68,7 +68,7 @@ _Static_assert(IMD_CONFIG_NOT_SEEN == EV27_MAIN_BMS_STATE_IMD_CONFIG_NOT_SEEN_CH
 /* When each message goes out, as the tick number n (10 ms each) modulo its
  * period in ticks. The phases are spread so that each tick queues at most one
  * data frame (plus Status every 500 ms), which keeps FDCAN2's 3-deep TX FIFO
- * free for the GUI. Only Soc shares a tick, with Seg6Temps once a second. */
+ * free for forwarded tb frames. Only Soc shares a tick, with Seg6Temps once a second. */
 #define PHASE_STATE         0u   /* n % 10 */
 #define PHASE_PACK          1u   /* n % 10 */
 #define PHASE_CELL_SUMMARY  2u   /* n % 10 */
@@ -247,8 +247,8 @@ static bool bms_faulted(void)
 
 /* ---- Receiving -------------------------------------------------------------- */
 
-/* CM5_ChargeControl (0x782): the same actions as the GUI's 29-bit charging
- * commands in lib/gui/src/gui_drivers.c, under the same lock. */
+/* CM5_ChargeControl (0x782): the dashboard's charging commands. Changes the
+ * charging session and setpoint under bms_mutex_id. */
 static void handle_charge_control(const ev27_rx_frame_t *fr)
 {
     struct ev27_main_cm5_charge_control_t m;
@@ -259,7 +259,7 @@ static void handle_charge_control(const ev27_rx_frame_t *fr)
         return;
     }
     if (osMutexAcquire(bms_mutex_id, 1000) != osOK) {
-        return;   /* the BMS is stuck; the GUI's next keepalive retries */
+        return;   /* the BMS is stuck; the dashboard's next keepalive retries */
     }
     switch (m.command) {
     case EV27_MAIN_CM5_CHARGE_CONTROL_COMMAND_KEEPALIVE_CHOICE:

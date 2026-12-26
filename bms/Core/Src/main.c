@@ -29,8 +29,7 @@
 #include "bms_watchdog.h"
 #include "ev27_port.h"
 #include "fdcan.h"
-#include "gui_can_job.h"
-#include "gui_types.h"
+#include "main_can_job.h"
 #include "safety_monitor.h"
 #include "state.h"
 #include "supervisor.h"
@@ -58,8 +57,6 @@ ADC_HandleTypeDef hadc1;
 
 FDCAN_HandleTypeDef hfdcan1;
 FDCAN_HandleTypeDef hfdcan2;
-
-I2C_HandleTypeDef hi2c1;
 
 SPI_HandleTypeDef hspi1;
 DMA_HandleTypeDef hdma_spi1_rx;
@@ -95,7 +92,6 @@ static void MX_SPI1_Init(void);
 static void MX_FDCAN1_Init(void);
 static void MX_FDCAN2_Init(void);
 static void MX_TIM3_Init(void);
-static void MX_I2C1_Init(void);
 static void MX_TIM2_Init(void);
 void defaultTaskFn(void *argument);
 
@@ -144,7 +140,6 @@ int main(void)
   MX_FDCAN1_Init();
   MX_FDCAN2_Init();
   MX_TIM3_Init();
-  MX_I2C1_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   bms_watchdog_start();          /* 20 s BMS watchdog + 25 s IWDG backstop (App/services/watchdog) */
@@ -185,7 +180,7 @@ int main(void)
                         &charger_power_setpoint_queue_attributes);
   configASSERT(charger_power_setpoint_queueHandle != NULL);
 
-  /* main bus (FDCAN2): ev27 + GUI filters, RX queue, then starts FDCAN2 */
+  /* main bus (FDCAN2): ev27 + ezfd filters, RX queue, then starts FDCAN2 */
   ev27_can_start();
   configASSERT(ev27_rx_queue != NULL);
   /* USER CODE END RTOS_QUEUES */
@@ -201,10 +196,9 @@ int main(void)
                   &bms_safety_task_attributes);
   configASSERT(bms_safety_osTaskHandler != NULL);
 
-  // osThreadId_t gui_can_job_osTaskHandler __attribute__((unused)) =
-  osThreadId_t gui_can_job_osTaskHandler __attribute__((unused)) =
-      osThreadNew(gui_can_job_runner, NULL, &gui_can_job_runner_attributes);
-  configASSERT(gui_can_job_osTaskHandler != NULL);
+  osThreadId_t main_can_job_osTaskHandler __attribute__((unused)) =
+      osThreadNew(main_can_job_runner, NULL, &main_can_job_runner_attributes);
+  configASSERT(main_can_job_osTaskHandler != NULL);
 
   // osThreadId_t can2_job_osTaskHandler __attribute__((unused)) =
   osThreadId_t can2_job_osTaskHandler __attribute__((unused)) =
@@ -433,7 +427,7 @@ static void MX_FDCAN2_Init(void)
   hfdcan2.Init.DataTimeSeg1 = 15;
   hfdcan2.Init.DataTimeSeg2 = 4;
   hfdcan2.Init.StdFiltersNbr = 2;
-  hfdcan2.Init.ExtFiltersNbr = 2;
+  hfdcan2.Init.ExtFiltersNbr = 1;
   hfdcan2.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
   if (HAL_FDCAN_Init(&hfdcan2) != HAL_OK)
   {
@@ -442,54 +436,6 @@ static void MX_FDCAN2_Init(void)
   /* USER CODE BEGIN FDCAN2_Init 2 */
 
   /* USER CODE END FDCAN2_Init 2 */
-
-}
-
-/**
-  * @brief I2C1 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_I2C1_Init(void)
-{
-
-  /* USER CODE BEGIN I2C1_Init 0 */
-
-  /* USER CODE END I2C1_Init 0 */
-
-  /* USER CODE BEGIN I2C1_Init 1 */
-
-  /* USER CODE END I2C1_Init 1 */
-  hi2c1.Instance = I2C1;
-  hi2c1.Init.Timing = 0x30D29DE4;
-  hi2c1.Init.OwnAddress1 = 0;
-  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
-  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
-  hi2c1.Init.OwnAddress2 = 0;
-  hi2c1.Init.OwnAddress2Masks = I2C_OA2_NOMASK;
-  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
-  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
-  if (HAL_I2C_Init(&hi2c1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Configure Analogue filter
-  */
-  if (HAL_I2CEx_ConfigAnalogFilter(&hi2c1, I2C_ANALOGFILTER_ENABLE) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Configure Digital filter
-  */
-  if (HAL_I2CEx_ConfigDigitalFilter(&hi2c1, 0) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN I2C1_Init 2 */
-
-  /* USER CODE END I2C1_Init 2 */
 
 }
 
@@ -667,9 +613,6 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(SDC_Pin_GPIO_Port, SDC_Pin_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(EEPROM_WrEn_GPIO_Port, EEPROM_WrEn_Pin, GPIO_PIN_RESET);
-
   /*Configure GPIO pins : SPI1_nCS_Pin SDC_Pin_Pin */
   GPIO_InitStruct.Pin = SPI1_nCS_Pin|SDC_Pin_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -682,13 +625,6 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(ADBMS6822_Wake1_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : EEPROM_WrEn_Pin */
-  GPIO_InitStruct.Pin = EEPROM_WrEn_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(EEPROM_WrEn_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
   HAL_GPIO_WritePin(SDC_Pin_GPIO_Port, SDC_Pin_Pin, GPIO_PIN_SET);

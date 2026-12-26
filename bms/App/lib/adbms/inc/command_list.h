@@ -20,7 +20,6 @@ static const command_t RDCVC = {0x00, 0x08};
 static const command_t RDCVD = {0x00, 0x0A};
 static const command_t RDCVE = {0x00, 0x09};
 static const command_t RDCVF = {0x00, 0x0B};
-static const command_t RDCVALL = {0x00, 0x0C};
 
 /* Read average cell voltage result registers commands */
 static const command_t RDACA = {0x00, 0x44};
@@ -29,7 +28,6 @@ static const command_t RDACC = {0x00, 0x48};
 static const command_t RDACD = {0x00, 0x4A};
 static const command_t RDACE = {0x00, 0x49};
 static const command_t RDACF = {0x00, 0x4B};
-static const command_t RDACALL = {0x00, 0x4C};
 
 /* Read s voltage result registers commands */
 static const command_t RDSVA = {0x00, 0x03};
@@ -38,14 +36,6 @@ static const command_t RDSVC = {0x00, 0x07};
 static const command_t RDSVD = {0x00, 0x0D};
 static const command_t RDSVE = {0x00, 0x0E};
 static const command_t RDSVF = {0x00, 0x0F};
-static const command_t RDSALL = {0x00, 0x10};
-
-/* Read c and s results */
-static const command_t RDCSALL = {0x00, 0x11};
-static const command_t RDACSALL = {0x00, 0x51};
-
-/* Read all AUX and all Status Registers */
-static const command_t RDASALL = {0x00, 0x35};
 
 /* Read filtered cell voltage result registers */
 static const command_t RDFCA = {0x00, 0x12};
@@ -54,7 +44,6 @@ static const command_t RDFCC = {0x00, 0x14};
 static const command_t RDFCD = {0x00, 0x15};
 static const command_t RDFCE = {0x00, 0x16};
 static const command_t RDFCF = {0x00, 0x17};
-static const command_t RDFCALL = {0x00, 0x18};
 
 /* Read aux results */
 static const command_t RDAUXA = {0x00, 0x19};

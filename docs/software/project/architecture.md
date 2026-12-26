@@ -39,7 +39,6 @@ core
 ├── adc
 ├── can
 ├── fdcan
-├── i2c
 ├── spi
 └── tim
 ```
@@ -56,8 +55,8 @@ lib
 ├── amc
 ├── cab
 ├── elcon
-├── gui
-└── nvm
+├── ev27can
+└── imd
 ```
 
 ---
@@ -86,7 +85,6 @@ it has a naming similarity (in terms of hardware/sensors) with `lib` and I want 
 api
 ├── charger
 ├── current
-├── eeprom
 ├── interface
 ├── packvolt
 └── segment
@@ -108,7 +106,6 @@ is the orchestrator. it makes decisions based on high-level data provided by the
 │   ├── api
 │   │   ├── charger
 │   │   ├── current
-│   │   ├── eeprom
 │   │   ├── interface
 │   │   ├── packvolt
 │   │   └── segment
@@ -116,7 +113,6 @@ is the orchestrator. it makes decisions based on high-level data provided by the
 │   │   ├── adc
 │   │   ├── can
 │   │   ├── fdcan
-│   │   ├── i2c
 │   │   ├── spi
 │   │   └── tim
 │   ├── lib
@@ -124,8 +120,8 @@ is the orchestrator. it makes decisions based on high-level data provided by the
 │   │   ├── amc
 │   │   ├── cab
 │   │   ├── elcon
-│   │   ├── gui
-│   │   └── nvm
+│   │   ├── ev27can
+│   │   └── imd
 │   ├── math
 │   │   ├── cb
 │   │   ├── pec

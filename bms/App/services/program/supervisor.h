@@ -18,7 +18,7 @@ typedef enum {
 typedef struct {
   charging_state_t state;
   elcon_internal_t *elcon;
-  bool setpoint_valid; /* GUI sent an in-range setpoint this session */
+  bool setpoint_valid; /* dashboard sent an in-range setpoint this session */
   /* all voltages 0.1 V/bit, all currents 0.1 A/bit */
   uint16_t reported_voltage_dv; /* charger output readback */
   uint16_t requested_voltage_dv;

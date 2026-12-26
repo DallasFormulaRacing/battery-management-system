@@ -189,21 +189,6 @@ static inline void parse_aux_register(cell_asic_ctx_t *asic_ctx,
     readings[11] = (voltage_readings_t)(data[4] + (data[5] << 8));
     break;
 
-  case NO_AUX_REG_GROUP: /* Aux Register group ALL */
-    readings[0] = (voltage_readings_t)(data[0] + (data[1] << 8));
-    readings[1] = (voltage_readings_t)(data[2] + (data[3] << 8));
-    readings[2] = (voltage_readings_t)(data[4] + (data[5] << 8));
-    readings[3] = (voltage_readings_t)(data[6] + (data[7] << 8));
-    readings[4] = (voltage_readings_t)(data[8] + (data[9] << 8));
-    readings[5] = (voltage_readings_t)(data[10] + (data[11] << 8));
-    readings[6] = (voltage_readings_t)(data[12] + (data[13] << 8));
-    readings[7] = (voltage_readings_t)(data[14] + (data[15] << 8));
-    readings[8] = (voltage_readings_t)(data[16] + (data[17] << 8));
-    readings[9] = (voltage_readings_t)(data[18] + (data[19] << 8));
-    readings[10] = (voltage_readings_t)(data[20] + (data[21] << 8));
-    readings[11] = (voltage_readings_t)(data[22] + (data[23] << 8));
-    break;
-
   default:
     break;
   }
@@ -269,25 +254,6 @@ static inline void parse_cell_register(cell_asic_ctx_t *asic_ctx,
     readings[15] = (voltage_readings_t)(data[0] + (data[1] << 8));
     break;
 
-  case ALL_CFG_REG_GROUPS: /* Cell Register group ALL */
-    readings[0] = (voltage_readings_t)(data[0] + (data[1] << 8));
-    readings[1] = (voltage_readings_t)(data[2] + (data[3] << 8));
-    readings[2] = (voltage_readings_t)(data[4] + (data[5] << 8));
-    readings[3] = (voltage_readings_t)(data[6] + (data[7] << 8));
-    readings[4] = (voltage_readings_t)(data[8] + (data[9] << 8));
-    readings[5] = (voltage_readings_t)(data[10] + (data[11] << 8));
-    readings[6] = (voltage_readings_t)(data[12] + (data[13] << 8));
-    readings[7] = (voltage_readings_t)(data[14] + (data[15] << 8));
-    readings[8] = (voltage_readings_t)(data[16] + (data[17] << 8));
-    readings[9] = (voltage_readings_t)(data[18] + (data[19] << 8));
-    readings[10] = (voltage_readings_t)(data[20] + (data[21] << 8));
-    readings[11] = (voltage_readings_t)(data[22] + (data[23] << 8));
-    readings[12] = (voltage_readings_t)(data[24] + (data[25] << 8));
-    readings[13] = (voltage_readings_t)(data[26] + (data[27] << 8));
-    readings[14] = (voltage_readings_t)(data[28] + (data[29] << 8));
-    readings[15] = (voltage_readings_t)(data[30] + (data[31] << 8));
-    break;
-
   default:
     break;
   }
@@ -296,117 +262,73 @@ static inline void parse_cell_register(cell_asic_ctx_t *asic_ctx,
 // --- cell & voltage parses ---
 void bms_parse_cell(cell_asic_ctx_t *asic_ctx, cfg_reg_group_select_t group,
                     uint8_t *cv_data) {
-  uint8_t data_size;
   uint8_t address = 0;
-  if (group == ALL_CFG_REG_GROUPS) {
-    data_size = ADBMS_RDCVALL_FRAME_SIZE;
-  } else {
-    data_size = ADBMS_RX_FRAME_BYTES;
-  }
-  // data = (uint8_t *)calloc(data_size, sizeof(uint8_t));
-  uint8_t data[data_size];
+  uint8_t data[ADBMS_RX_FRAME_BYTES];
 
   for (uint8_t curr_ic = 0; curr_ic < asic_ctx->ic_count; curr_ic++) {
-    memcpy(&data[0], &cv_data[address], data_size);
-    address = ((curr_ic + 1) * (data_size));
+    memcpy(&data[0], &cv_data[address], ADBMS_RX_FRAME_BYTES);
+    address = ((curr_ic + 1) * (ADBMS_RX_FRAME_BYTES));
     parse_cell_register(asic_ctx, group, data, curr_ic, MEASURE_RAW);
   }
 }
 
 void bms_parse_avg_cell(cell_asic_ctx_t *asic_ctx, cfg_reg_group_select_t group,
                         uint8_t *acv_data) {
-  uint8_t data_size;
   uint8_t address = 0;
-  if (group == ALL_CFG_REG_GROUPS) {
-    data_size = ADBMS_RDACALL_FRAME_SIZE;
-  } else {
-    data_size = ADBMS_RX_FRAME_BYTES;
-  }
-  // data = (uint8_t *)calloc(data_size, sizeof(uint8_t));
-  uint8_t data[data_size];
+  uint8_t data[ADBMS_RX_FRAME_BYTES];
 
   for (uint8_t curr_ic = 0; curr_ic < asic_ctx->ic_count; curr_ic++) {
-    memcpy(&data[0], &acv_data[address], data_size);
-    address = ((curr_ic + 1) * (data_size));
+    memcpy(&data[0], &acv_data[address], ADBMS_RX_FRAME_BYTES);
+    address = ((curr_ic + 1) * (ADBMS_RX_FRAME_BYTES));
     parse_cell_register(asic_ctx, group, data, curr_ic, MEASURE_AVG);
   }
 }
 
 void bms_parse_s_cell(cell_asic_ctx_t *asic_ctx, cfg_reg_group_select_t group,
                       uint8_t *scv_data) {
-  uint8_t data_size;
   uint8_t address = 0;
-  if (group == ALL_CFG_REG_GROUPS) {
-    data_size = ADBMS_RDSALL_FRAME_SIZE;
-  } else {
-    data_size = ADBMS_RX_FRAME_BYTES;
-  }
-  // data = (uint8_t *)calloc(data_size, sizeof(uint8_t));
-  uint8_t data[data_size];
+  uint8_t data[ADBMS_RX_FRAME_BYTES];
 
   for (uint8_t curr_ic = 0; curr_ic < asic_ctx->ic_count; curr_ic++) {
-    memcpy(&data[0], &scv_data[address], data_size);
-    address = ((curr_ic + 1) * (data_size));
+    memcpy(&data[0], &scv_data[address], ADBMS_RX_FRAME_BYTES);
+    address = ((curr_ic + 1) * (ADBMS_RX_FRAME_BYTES));
     parse_cell_register(asic_ctx, group, data, curr_ic, MEASURE_S);
   }
 }
 
 void bms_parse_f_cell(cell_asic_ctx_t *asic_ctx, cfg_reg_group_select_t group,
                       uint8_t *fcv_data) {
-  uint8_t data_size;
   uint8_t address = 0;
-  if (group == ALL_CFG_REG_GROUPS) {
-    data_size = ADBMS_RDFCALL_FRAME_SIZE;
-  } else {
-    data_size = ADBMS_RX_FRAME_BYTES;
-  }
-  // data = (uint8_t *)calloc(data_size, sizeof(uint8_t));
-  uint8_t data[data_size];
+  uint8_t data[ADBMS_RX_FRAME_BYTES];
 
   for (uint8_t curr_ic = 0; curr_ic < asic_ctx->ic_count; curr_ic++) {
-    memcpy(&data[0], &fcv_data[address], data_size);
-    address = ((curr_ic + 1) * (data_size));
+    memcpy(&data[0], &fcv_data[address], ADBMS_RX_FRAME_BYTES);
+    address = ((curr_ic + 1) * (ADBMS_RX_FRAME_BYTES));
     parse_cell_register(asic_ctx, group, data, curr_ic, MEASURE_FILTERED);
   }
 }
 
 void bms_parse_aux(cell_asic_ctx_t *asic_ctx, aux_reg_group_select_t group,
                    uint8_t *aux_data) {
-  uint8_t data_size;
   uint8_t address = 0;
-  if (group == NO_AUX_REG_GROUP) {
-    data_size = ADBMS_RDASALL_FRAME_SIZE;
-  } else {
-    data_size = ADBMS_RX_FRAME_BYTES;
-  }
-  // data = (uint8_t *)calloc(data_size, sizeof(uint8_t));
-  uint8_t data[data_size];
+  uint8_t data[ADBMS_RX_FRAME_BYTES];
 
   for (uint8_t curr_ic = 0; curr_ic < asic_ctx->ic_count; curr_ic++) {
-    memcpy(&data[0], &aux_data[address], data_size);
-    address = ((curr_ic + 1) * (data_size));
+    memcpy(&data[0], &aux_data[address], ADBMS_RX_FRAME_BYTES);
+    address = ((curr_ic + 1) * (ADBMS_RX_FRAME_BYTES));
     parse_aux_register(asic_ctx, group, data, curr_ic, MEASURE_AUX_ADC);
   }
 }
 
 void bms_parse_rednt_aux(cell_asic_ctx_t *asic_ctx,
-                         aux_reg_group_select_t group, uint8_t *raux_data,
-                         parse_offsets_t offset) {
-  uint8_t data_size;
+                         aux_reg_group_select_t group, uint8_t *raux_data) {
   uint8_t address = 0;
-  if (group == NO_AUX_REG_GROUP) {
-    data_size = ADBMS_RDASALL_FRAME_SIZE;
-  } else {
-    data_size = ADBMS_RX_FRAME_BYTES;
-  }
-  // data = (uint8_t *)calloc(data_size, sizeof(uint8_t));
-  uint8_t data[data_size];
+  uint8_t data[ADBMS_RX_FRAME_BYTES];
 
   for (uint8_t curr_ic = 0; curr_ic < asic_ctx->ic_count; curr_ic++) {
-    memcpy(&data[0], &raux_data[address], data_size);
-    address = ((curr_ic + 1) * (data_size));
-    parse_aux_register(asic_ctx, group, data + offset, curr_ic,
-                       MEASURE_AUX_ADC_REDNT);
+    memcpy(&data[0], &raux_data[address], ADBMS_RX_FRAME_BYTES);
+    address = ((curr_ic + 1) * (ADBMS_RX_FRAME_BYTES));
+    parse_aux_register(asic_ctx, group, data, curr_ic, MEASURE_AUX_ADC_REDNT);
   }
 }
 
@@ -593,10 +515,7 @@ void bms_parse_status_e(cell_asic_ctx_t *asic_ctx, uint8_t *data) {
 }
 
 void bms_parse_status_select(cell_asic_ctx_t *asic_ctx,
-                             cfg_reg_group_select_t group, uint8_t *data,
-                             parse_offsets_t offset) {
-  uint8_t status_c[ADBMS_RX_FRAME_BYTES];
-  uint8_t status_e[ADBMS_RX_FRAME_BYTES];
+                             cfg_reg_group_select_t group, uint8_t *data) {
   switch (group) {
   case CFG_REG_GROUP_A:
     bms_parse_status_a(asic_ctx, &data[0]);
@@ -616,20 +535,6 @@ void bms_parse_status_select(cell_asic_ctx_t *asic_ctx,
 
   case CFG_REG_GROUP_E:
     bms_parse_status_e(asic_ctx, &data[0]);
-    break;
-
-  case ALL_CFG_REG_GROUPS:
-    bms_parse_status_a(asic_ctx, &data[0 + offset]);
-    bms_parse_status_b(asic_ctx, &data[6 + offset]);
-    status_c[0] = data[12 + offset]; // why
-    status_c[1] = data[13 + offset];
-    status_c[4] = data[14 + offset];
-    status_c[5] = data[15 + offset];
-    bms_parse_status_c(asic_ctx, &status_c[0]);
-    bms_parse_status_d(asic_ctx, &data[16 + offset]);
-    status_e[4] = data[22 + offset];
-    status_e[5] = data[23 + offset];
-    bms_parse_status_e(asic_ctx, &status_e[0]);
     break;
 
   default:

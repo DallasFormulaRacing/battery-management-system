@@ -27,13 +27,13 @@ If the charger gets no request for 5sec, it sets sets comm fault status bit high
 
 - The charging FSM runs every 200 ms and sends a request every tick (faster
   than the 1 s minimum, so stops reach the charger quickly).
-- No power is requested until the GUI sends an in-range setpoint (see
-  [gu_interface.md](gu_interface.md)). Pack limits (600 V / 10 A) and charger
-  hardware limits live in `bms/App/config/bms_limits.h`.
+- No power is requested until the dashboard sends an in-range setpoint
+  (`CM5_ChargeControl` in `bms/submodules/ev27-can/can/main/bms.yaml`). Pack
+  limits (600 V / 10 A) and charger hardware limits live in `bms/App/config/bms_limits.h`.
 - `elcon_pack_can` clamps every request to the charger rating (680 V / 14 A) as
   a last line of defense. The charger is power limited (6.6 kW on 220 VAC,
   3.3 kW on 110 VAC), so it derates current at high voltage on its own.
-- When the BMS leaves the charging state (session disabled, GUI timeout, or
+- When the BMS leaves the charging state (session disabled, dashboard timeout, or
   BMS fault) `charger_supervisor_stop` sends an explicit stop frame instead of
   waiting for the charger's 5 s timeout.
 - A status broadcast older than 5 s blocks charging (`is_elcon_ready`).

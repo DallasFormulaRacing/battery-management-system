@@ -33,12 +33,12 @@ extern const osThreadAttr_t ev27_can_tx_task_attributes;
 
 /* ---- Generic, in ev27_port_stm32.c and ev27_can_tasks.c ------------------- */
 
-/* Sets up FDCAN2 (ev27 11-bit filters, the GUI's 29-bit filter, reject the
+/* Sets up FDCAN2 (ev27 11-bit filters, the ezfd 29-bit filter, reject the
  * rest), creates ev27_rx_queue and starts FDCAN2. Call once after
  * osKernelInitialize(), before the scheduler starts. */
 void ev27_can_start(void);
 
-/* From the FDCAN2 RX interrupt (HAL_FDCAN_RxFifo0Callback in gui_can_job.c):
+/* From the FDCAN2 RX interrupt (HAL_FDCAN_RxFifo0Callback in main_can_job.c):
  * queue one 11-bit main-bus frame for the RX task. time_us is
  * ev27_port_time_us() read at the start of the interrupt. */
 void ev27_can_queue_rx_from_isr(uint32_t id, const uint8_t *data, uint8_t len, uint32_t time_us);

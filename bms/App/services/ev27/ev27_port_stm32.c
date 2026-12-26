@@ -2,14 +2,14 @@
  * STM32 FDCAN HAL + CMSIS-RTOS2 glue for the main bus (from the ev27-can
  * template, adapted for the BMS).
  *
- * Differences from the template, because FDCAN2 also carries the GUI's 29-bit
- * request/response protocol (lib/gui):
+ * Differences from the template, because FDCAN2 also carries the dashboard's
+ * 29-bit ezfd commands (ev27_ezfd.c) and forwarded tb frames:
  *   - No HAL_FDCAN_RxFifo0Callback here. The one in services/threads/vcan/
- *     gui_can_job.c sorts FDCAN2 frames: 11-bit -> ev27_can_queue_rx_from_isr(),
- *     29-bit -> the GUI queue.
- *   - ev27_can_start() also sets up the GUI's 29-bit filter, through
+ *     main_can_job.c sorts FDCAN2 frames: 11-bit -> ev27_can_queue_rx_from_isr(),
+ *     29-bit -> the ezfd queue.
+ *   - ev27_can_start() also sets up the ezfd 29-bit filter, through
  *     fdcan_hardware_init().
- *   - Frames are queued through fdcan2_tx(), which the GUI uses too, so the two
+ *   - Frames are queued through fdcan2_tx(), so two tasks
  *     never write the TX FIFO at the same time.
  */
 #include <string.h>
@@ -60,7 +60,7 @@ void ev27_can_start(void)
         (void)HAL_FDCAN_ConfigFilter(&EV27_MAIN_FDCAN, &f);
     }
 
-    /* GUI 29-bit filter, reject everything else, RX interrupt on, start. */
+    /* ezfd 29-bit filter, reject everything else, RX interrupt on, start. */
     fdcan_hardware_init();
 }
 

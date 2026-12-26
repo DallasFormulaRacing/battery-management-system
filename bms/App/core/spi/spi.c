@@ -2,7 +2,6 @@
 #include "cmsis_os2.h"
 #include "stm32g4xx_hal_def.h"
 #include "stm32g4xx_hal_spi.h"
-#include <string.h>
 
 extern osThreadId_t spi_thread_pid;
 extern osMutexId_t spi_mutex_id;
@@ -94,10 +93,6 @@ void spi_read(uint16_t size, uint8_t *rx_data) {
       s_last_spi_ms = HAL_GetTick();
   }
   // asic_cs_hi();
-}
-
-void print_over_uart(const char *str) {
-  //HAL_UART_Transmit(&hlpuart1, (uint8_t *)str, strlen(str), UART_TIME_OUT);
 }
 
 #if TIM_EN

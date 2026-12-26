@@ -21,7 +21,7 @@ information.
 */
 
 /*
- * GUI CAN job publishes charger_power_setpoint_t into
+ * ev27_device.c (CM5_ChargeControl) publishes charger_power_setpoint_t into
  * charger_power_setpoint_queueHandle (depth 1). The charging FSM is the sole
  * consumer. Overwrite-on-full is handled by the publisher (evict then put).
  * The CAN ISR only enqueues frames; it does not touch charger setpoints.
@@ -85,7 +85,7 @@ void charging_fsm_init(charger_t *charger_ctx) {
   charger_ctx->state = CHARGING_STATE_STANDBY;
   charger_ctx->elcon = &g_elcon;
   charger_ctx->elcon->charge_disable = true;
-  /* no power is ever requested until the GUI sends an in-range setpoint */
+  /* no power is ever requested until the dashboard sends an in-range setpoint */
   charger_ctx->setpoint_valid = false;
   charger_ctx->requested_voltage_dv = 0;
   charger_ctx->requested_current_da = 0;
@@ -99,7 +99,7 @@ void charging_fsm_transition(charger_t *charger_ctx, charging_state_t new_state)
 }
 
 /**
- * @brief true when a GUI setpoint is a real, in-range charge request
+ * @brief true when a dashboard setpoint is a real, in-range charge request
  *
  * Anything outside the pack limits (bms_limits.h) is rejected outright, never
  * clamped, so a bad frame can't turn into a max-power request.
@@ -240,7 +240,6 @@ void charging_state_balancing(charger_t *charger_ctx) {
 void charging_state_fault(charger_t *charger_ctx) {
   /* charger must stay off in fault */
   clear_charge_command(charger_ctx);
-  // report fault to GUI with CAN message
 }
 
 /**************** CHARGING FSM Periodic Task ****************/
@@ -381,7 +380,7 @@ static bool pack_needs_balancing(bool refresh) {
 }
 
 /**
- * @brief sends the validated GUI setpoint and enables charging
+ * @brief sends the validated dashboard setpoint and enables charging
  *
  * Elcon control byte: 0 = charging on, 1 = charging off
  */
@@ -431,7 +430,7 @@ static void clear_charge_command(charger_t *charger_ctx) {
  * @brief checks if charging is permitted
  *
  * true when the pack and vehicle interlocks allow charging (faults clear, elcon
- * ready, etc) and the GUI has sent a valid setpoint
+ * ready, etc) and the dashboard has sent a valid setpoint
  *
  * @return true if charging is permitted
  * @return false otherwise

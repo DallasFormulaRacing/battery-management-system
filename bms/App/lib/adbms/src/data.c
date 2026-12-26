@@ -78,28 +78,16 @@ static void read_aux_voltage(cell_asic_ctx_t *asic_ctx,
 static void read_rednt_aux_voltage(cell_asic_ctx_t *asic_ctx,
                                    bms_group_select_t group,
                                    asic_status_buffers_t *status_buffers) {
-  parse_offsets_t offset;
-  if (group == NO_REG_GROUP) {
-    offset = RDASALL_RAUX_OFFSET;
-  } else {
-    offset = NO_OFFSET;
-  }
   bms_parse_rednt_aux(asic_ctx, switch_group_aux(group),
-                      status_buffers->register_data, offset);
+                      status_buffers->register_data);
   check_crc_errors(asic_ctx, BMS_REG_REDUNDANT_AUX_VOLT, status_buffers);
 }
 
 static void read_status_select(cell_asic_ctx_t *asic_ctx,
                                bms_group_select_t group,
                                asic_status_buffers_t *status_buffers) {
-  parse_offsets_t offset;
-  if (group == ALL_REG_GROUPS) {
-    offset = RDASALL_SR_OFFSET;
-  } else {
-    offset = NO_OFFSET;
-  }
   bms_parse_status_select(asic_ctx, switch_group_cfg(group),
-                          status_buffers->register_data, offset);
+                          status_buffers->register_data);
   check_crc_errors(asic_ctx, BMS_REG_STATUS, status_buffers);
 }
 
@@ -122,29 +110,6 @@ static void read_sid(cell_asic_ctx_t *asic_ctx, bms_group_select_t group,
   check_crc_errors(asic_ctx, BMS_REG_SID, status_buffers);
 }
 
-static void read_cell_and_s_cell(cell_asic_ctx_t *asic_ctx,
-                                 bms_group_select_t group,
-                                 asic_status_buffers_t *status_buffers) {
-  read_cell_voltage(asic_ctx, group, status_buffers);
-  read_s_cell_voltage(asic_ctx, group, status_buffers);
-}
-
-static void read_avg_and_s_cell(cell_asic_ctx_t *asic_ctx,
-                                bms_group_select_t group,
-                                asic_status_buffers_t *status_buffers) {
-  read_avg_cell_voltage(asic_ctx, group, status_buffers);
-  read_s_cell_voltage(asic_ctx, group, status_buffers);
-}
-
-static void read_aux_rednt_aux_status(cell_asic_ctx_t *asic_ctx,
-                                      bms_group_select_t group,
-                                      asic_status_buffers_t *status_buffers) {
-
-  read_aux_voltage(asic_ctx, group, status_buffers);
-  read_rednt_aux_voltage(asic_ctx, group, status_buffers);
-  read_status_select(asic_ctx, group, status_buffers);
-}
-
 static const read_handlers_t read_handlers[] = {
     [BMS_REG_CONFIG] = read_cfg_group,
     [BMS_REG_CELL_VOLT] = read_cell_voltage,
@@ -157,14 +122,6 @@ static const read_handlers_t read_handlers[] = {
     [BMS_REG_COMM] = read_comm,
     [BMS_REG_PWM] = read_pwm,
     [BMS_REG_SID] = read_sid,
-
-    [BMS_CMD_RDCVALL] = read_cell_voltage,
-    [BMS_CMD_RDACALL] = read_avg_cell_voltage,
-    [BMS_CMD_RDSALL] = read_s_cell_voltage,
-    [BMS_CMD_RDFCALL] = read_filt_cell_voltage,
-    [BMS_CMD_RDCSALL] = read_cell_and_s_cell,
-    [BMS_CMD_RDACSALL] = read_avg_and_s_cell,
-    [BMS_CMD_RDASALL] = read_aux_rednt_aux_status,
 };
 
 comm_status_t handle_read_type(bms_op_t type, cell_asic_ctx_t *asic_ctx,
@@ -228,16 +185,8 @@ static asic_mailbox_t *get_mailbox_type(cell_asic_ctx_t *asic_ctx,
 static comm_status_t pwm_a_b(cell_asic_ctx_t *asic_ctx,
                              pwm_reg_group_select_t group);
 
-static comm_status_t get_read_buffer_sizes(cell_asic_ctx_t *asic_ctx,
-                                           bms_group_select_t group,
-                                           bms_op_t type,
-                                           uint16_t *read_buffer_size,
-                                           uint8_t *reg_data_size);
-
 cfg_reg_group_select_t switch_group_cfg(bms_group_select_t group) {
   switch (group) {
-  case ALL_REG_GROUPS:
-    return ALL_CFG_REG_GROUPS;
   case REG_GROUP_A:
     return CFG_REG_GROUP_A;
   case REG_GROUP_B:
@@ -297,17 +246,6 @@ comm_status_t bms_read_data(cell_asic_ctx_t *asic_ctx, bms_op_t type,
     return COMM_TIMEOUT;
   }
 
-  uint16_t read_buffer_size;
-  uint8_t reg_data_size;
-
-  comm_status_t status = get_read_buffer_sizes(
-      asic_ctx, group, type, &read_buffer_size, &reg_data_size);
-
-  if (status != COMM_OK) {
-    osMutexRelease(spi_mutex_id);
-    return COMM_INVALID_COMMAND;
-  }
-
   asic_status_buffers_t status_buffers;
 
   status_buffers.register_data = read_buffer;
@@ -319,8 +257,9 @@ comm_status_t bms_read_data(cell_asic_ctx_t *asic_ctx, bms_op_t type,
 
   // why did + 4 work
   // spi call
-  status = bms_read_register_spi(asic_ctx->ic_count, cmd_arg, &status_buffers,
-                                 reg_data_size + COMMAND_HEADER_SIZE);
+  comm_status_t status = bms_read_register_spi(
+      asic_ctx->ic_count, cmd_arg, &status_buffers,
+      ADBMS_RX_FRAME_BYTES + COMMAND_HEADER_SIZE);
 
   if (status == COMM_OK || status == COMM_INVALID_PEC_ERROR_FLAG) {
     // compensate for the 4 useless bytes at the beginning of the transaction
@@ -338,73 +277,6 @@ comm_status_t bms_read_data(cell_asic_ctx_t *asic_ctx, bms_op_t type,
 
 uint8_t *bms_pec_flag(cell_asic_ctx_t *ic_ctx, bms_op_t type) {
   return get_pec(ic_ctx, type);
-}
-
-/**
- * @brief Get the read buffer sizes object
- *
- * @param asic_ctx
- * @param group of registers
- * @param type of operation / command
- * @param read_buffer_size -> how big is the entire packet
- * @param reg_data_size -> how big is the packet PER ASIC
-
- * reg_data_size should be smaller than read_buffer_size ALWAYS
- * @return comm_status_t
- */
-static comm_status_t get_read_buffer_sizes(cell_asic_ctx_t *asic_ctx,
-                                           bms_group_select_t group,
-                                           bms_op_t type,
-                                           uint16_t *read_buffer_size,
-                                           uint8_t *reg_data_size) {
-
-  if (ALL_REG_GROUPS == group) {
-    switch (type) {
-#if SINGLEBOARD
-    case BMS_CMD_RDCVALL:
-      *read_buffer_size = (ADBMS_RDCVALL_FRAME_SIZE);
-      *reg_data_size = ADBMS_RDCVALL_FRAME_SIZE;
-      break;
-    case BMS_CMD_RDSALL:
-      *read_buffer_size = (ADBMS_RDSALL_FRAME_SIZE);
-      *reg_data_size = ADBMS_RDSALL_FRAME_SIZE;
-      break;
-    case BMS_CMD_RDACALL:
-      *read_buffer_size = (ADBMS_RDACALL_FRAME_SIZE);
-      *reg_data_size = ADBMS_RDACALL_FRAME_SIZE;
-      break;
-    case BMS_CMD_RDFCALL:
-      *read_buffer_size = (ADBMS_RDFCALL_FRAME_SIZE);
-      *reg_data_size = ADBMS_RDFCALL_FRAME_SIZE;
-      break;
-    case BMS_CMD_RDCSALL:
-      *read_buffer_size = (ADBMS_RDCSALL_FRAME_SIZE);
-      *reg_data_size = ADBMS_RDCSALL_FRAME_SIZE;
-      break;
-    case BMS_CMD_RDASALL:
-      *read_buffer_size = (ADBMS_RDASALL_FRAME_SIZE);
-      *reg_data_size = ADBMS_RDASALL_FRAME_SIZE;
-      break;
-    case BMS_CMD_RDACSALL:
-      *read_buffer_size = (ADBMS_RDACSALL_FRAME_SIZE);
-      *reg_data_size = ADBMS_RDACSALL_FRAME_SIZE;
-      break;
-#endif
-    default:
-      return COMM_INVALID_COMMAND;
-      break;
-    }
-  } else {
-    *read_buffer_size = (asic_ctx->ic_count * ADBMS_RX_FRAME_BYTES);
-    *reg_data_size = ADBMS_RX_FRAME_BYTES;
-  }
-
-  // should never happen but just in case
-  if (*reg_data_size > *read_buffer_size) {
-    return COMM_INVALID_PARAMETERS;
-  }
-
-  return COMM_OK;
 }
 
 /**

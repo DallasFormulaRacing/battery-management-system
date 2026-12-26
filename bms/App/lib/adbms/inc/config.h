@@ -15,8 +15,6 @@
 #define NUM_THERM_PER_SEGMENT 10
 #define NUM_CELL_USING (NUM_IC_COUNT_CHAIN * NUM_CELLS_PER_SEGMENT)
 
-#define SINGLEBOARD !(NUM_IC_COUNT_CHAIN > 1)
-
 /* ---- isoSPI error handling (program/bms.c) ----
  * A "reading" is one read of the cell (C-ADC filtered), S-ADC or aux results
  * from the whole chain. It fails if any IC's frame fails its PEC, or if an IC
@@ -42,7 +40,7 @@ _Static_assert(BMS_PEC_REINIT_AFTER < BMS_PEC_FAIL_LIMIT,
  */
 #define BMS_PACK_SERIES_CELLS 144U
 
-/* The highest pack voltage the BMS asks the charger for: a GUI or CM5
+/* The highest pack voltage the BMS asks the charger for: a CM5
  * setpoint above it is refused. Charging also stops (is_pack_full) when any
  * cell reaches this divided by the cell count. Must be at or below the
  * overvoltage limit, or a full charge would fault the BMS. */
@@ -114,7 +112,6 @@ extern adc_config_t g_thermistor_profile;
 extern adc_config_t g_thermistor_open_wire_check_profile;
 extern adc_config_t g_cell_open_wire_check_profile_even;
 extern adc_config_t g_cell_open_wire_check_profile_odd;
-extern adc_config_t g_cell_open_wire_check_profile;
 extern adc_config_t g_cell_force_sync_s_adc;
 extern voltage_config_t g_voltage_cfg;
 extern measurement_config_t g_meas_cfg;

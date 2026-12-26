@@ -235,8 +235,7 @@ typedef enum {
 } dcc_bit_ctl_t; // DCC_BIT
 
 typedef enum {
-  ALL_REG_GROUPS = 0x0,
-  REG_GROUP_A,
+  REG_GROUP_A = 0x1,
   REG_GROUP_B,
   REG_GROUP_C,
   REG_GROUP_D,
@@ -246,8 +245,7 @@ typedef enum {
 } bms_group_select_t;
 
 typedef enum {
-  ALL_CFG_REG_GROUPS = 0x0,
-  CFG_REG_GROUP_A,
+  CFG_REG_GROUP_A = 0x1,
   CFG_REG_GROUP_B,
   CFG_REG_GROUP_C,
   CFG_REG_GROUP_D,
@@ -296,15 +294,8 @@ typedef enum {
   BMS_REG_SID,                // SID / device ID
 
   /* Commands operations -------------------------------------------------- */
-  BMS_CMD_CLRFLAG,  // CLRFLAG command
-  BMS_CMD_RDCVALL,  // Read all cell results
-  BMS_CMD_RDACALL,  // Read all avg cell results
-  BMS_CMD_RDSALL,   // Read all S-voltage results
-  BMS_CMD_RDCSALL,  // Read all C & S results
-  BMS_CMD_RDACSALL, // Read all avg C & S results
-  BMS_CMD_RDFCALL,  // Read all filtered C results
-  BMS_CMD_RDASALL   // Read all AUX / Status registers
-} bms_op_t;         // TYPE
+  BMS_CMD_CLRFLAG, // CLRFLAG command
+} bms_op_t;        // TYPE
 
 typedef enum { PASS, FAIL } comm_result_t; // RESULT
 

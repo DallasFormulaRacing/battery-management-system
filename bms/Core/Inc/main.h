@@ -75,14 +75,8 @@ void Error_Handler(void);
 #define SWD_SWDIO_GPIO_Port GPIOA
 #define SWD_SWCLK_Pin GPIO_PIN_14
 #define SWD_SWCLK_GPIO_Port GPIOA
-#define I2C_EEPROM_SCL_Pin GPIO_PIN_15
-#define I2C_EEPROM_SCL_GPIO_Port GPIOA
-#define EEPROM_WrEn_Pin GPIO_PIN_11
-#define EEPROM_WrEn_GPIO_Port GPIOC
 #define SWD_SWO_Pin GPIO_PIN_3
 #define SWD_SWO_GPIO_Port GPIOB
-#define I2C_EEPROM_SDA_Pin GPIO_PIN_9
-#define I2C_EEPROM_SDA_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

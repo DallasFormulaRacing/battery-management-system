@@ -18,18 +18,13 @@
 #define TIM_EN 1
 
 #define SPI_TIME_OUT HAL_MAX_DELAY
-#define UART_TIME_OUT HAL_MAX_DELAY
-#define I2C_TIME_OUT HAL_MAX_DELAY
 
 #define SPI_THREAD_READY_FLAG 0x0911
 #define SPI_DMA_FLAG_WAIT 5
 
 extern ADC_HandleTypeDef hadc1;
-extern I2C_HandleTypeDef hi2c1;
-extern I2C_HandleTypeDef hi2c3;
 extern SPI_HandleTypeDef hspi1;
 extern SPI_HandleTypeDef hspi5;
-// extern UART_HandleTypeDef hlpuart1;
 extern TIM_HandleTypeDef htim3;
 
 /* 6822 chip select comes from the board preset (App/config/bms_board.h) */
@@ -57,8 +52,6 @@ uint32_t get_tim_count_with_reset(void);
 void asic_wakeup(uint8_t total_ic);
 
 void asic_wakeup_from_sleep(uint8_t total_ic);
-
-void print_over_uart(const char *str);
 
 #endif
 /** @}*/

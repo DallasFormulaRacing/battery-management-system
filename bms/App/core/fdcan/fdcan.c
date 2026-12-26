@@ -5,16 +5,6 @@
 
 #define FDCAN2_TX_RETRIES 3U
 
-static void fdcan_init_tx_header(FDCAN_TxHeaderTypeDef *tx_header) {
-  tx_header->IdType = FDCAN_EXTENDED_ID;
-  tx_header->TxFrameType = FDCAN_DATA_FRAME;
-  tx_header->ErrorStateIndicator = FDCAN_ESI_ACTIVE;
-  tx_header->BitRateSwitch = FDCAN_BRS_OFF; /* main bus is 1M/1M, no BRS */
-  tx_header->FDFormat = FDCAN_FD_CAN;
-  tx_header->TxEventFifoControl = FDCAN_NO_TX_EVENTS;
-  tx_header->MessageMarker = 0;
-}
-
 HAL_StatusTypeDef fdcan2_tx(FDCAN_TxHeaderTypeDef *header, const uint8_t *data) {
   for (uint32_t attempt = 0U;; attempt++) {
     HAL_StatusTypeDef st = HAL_BUSY;
@@ -34,26 +24,10 @@ HAL_StatusTypeDef fdcan2_tx(FDCAN_TxHeaderTypeDef *header, const uint8_t *data) 
   }
 }
 
-HAL_StatusTypeDef fdcan_send(uint32_t ext_id, const uint8_t *data,
-                             uint32_t dlc_code) {
-  FDCAN_TxHeaderTypeDef tx_header;
-  fdcan_init_tx_header(&tx_header);
-
-  tx_header.Identifier = (ext_id & 0x1FFFFFFFU); /* 29-bit */
-  tx_header.DataLength = dlc_code;
-
-  return fdcan2_tx(&tx_header, data);
-}
-
 /* ---------------------------------------------------------
    Filter configuration (hardcoded for now)
    --------------------------------------------------------- */
 void fdcan_configure_filter(void) {
-  /*
-   * Hardcoded filter to accept messages whose "target" field (bits 25..21)
-   * equals NODE_BMS (0x1C), regardless of source/cmd/priority.
-   */
-
   FDCAN_FilterTypeDef filter_config = {0};
 
   filter_config.IdType = FDCAN_EXTENDED_ID;
@@ -61,31 +35,23 @@ void fdcan_configure_filter(void) {
   filter_config.FilterType = FDCAN_FILTER_MASK;
   filter_config.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
 
-  const uint32_t target_mask = (0x1FU << 21); /* only care about target bits */
-  const uint32_t bms_target = (0x1CU << 21);  /* NODE_BMS == 0x1C */
-
-  filter_config.FilterID1 = bms_target;
-  filter_config.FilterID2 = target_mask;
-
-  HAL_FDCAN_ConfigFilter(&hfdcan2, &filter_config);
-
-  /* ezfd commands (Ping, Reboot) addressed to the BMS's node address.
-   * ExtFiltersNbr is 2 in main.c / bms.ioc. */
-  filter_config.FilterIndex = 1;
+  /* ezfd commands (Ping, Reboot) from the dashboard, addressed to the BMS's
+   * node address: match the "target" field (bits 25..21) only.
+   * ExtFiltersNbr is 1 in main.c / bms.ioc. */
   filter_config.FilterID1 = (FDCAN_EZFD_NODE_ADDR << 21);
-  filter_config.FilterID2 = target_mask;
+  filter_config.FilterID2 = (0x1FU << 21);
 
   HAL_FDCAN_ConfigFilter(&hfdcan2, &filter_config);
 }
 
 // Called once from ev27_can_start() (services/ev27), which has already added
-// the main-bus 11-bit filters. Adds the GUI filter, rejects everything else,
+// the main-bus 11-bit filters. Adds the ezfd filter, rejects everything else,
 // enables the RX FIFO0 notification and starts FDCAN2.
 void fdcan_hardware_init(void) {
   fdcan_configure_filter();
 
   /* Without this, frames that match no filter are accepted too (reset value)
-   * and every foreign frame on the bus would reach the GUI handler. */
+   * and every foreign frame on the bus would reach the RX queues. */
   (void)HAL_FDCAN_ConfigGlobalFilter(&hfdcan2, FDCAN_REJECT, FDCAN_REJECT,
                                      FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE);
 

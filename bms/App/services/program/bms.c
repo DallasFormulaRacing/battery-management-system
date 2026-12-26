@@ -21,7 +21,6 @@ extern osMutexId_t bms_mutex_id;
 cell_asic_ctx_t asic[NUM_IC_COUNT_CHAIN];
 uint8_t write_buffer[WRITE_SIZE];
 
-static pack_data_t g_pack;
 static pcb_ctx_t g_pcb;
 
 static bms_cfg_t g_bms_cfg = {
@@ -41,7 +40,6 @@ bms_handler_t hbms = {
         },
     .asic = asic,
     .pcb = &g_pcb,
-    .pack = &g_pack,
 };
 
 /* ---- isoSPI reading health -------------------------------------------------

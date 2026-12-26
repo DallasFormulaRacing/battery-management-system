@@ -13,7 +13,7 @@
  *   Reboot (0x004D): NVIC_SystemReset() if ev27_device_reboot_allowed().
  *
  * Anything else addressed to the BMS's node address is ignored.
- * Task context (gui_can_job_runner).
+ * Task context (main_can_job_runner).
  */
 void ev27_ezfd_rx(uint32_t ext_id, const uint8_t *data, uint8_t len);
 

@@ -1,30 +1,27 @@
-#include "gui_can_job.h"
+#include "main_can_job.h"
 #include "can.h"
 #include "can2_job.h"
 #include "cmsis_os2.h"
 #include "ev27_node.h"
 #include "ev27_ezfd.h"
 #include "ev27_port.h"
-#include "gui_drivers.h"
-#include "gui_types.h"
 #include "stm32g474xx.h"
 #include <string.h>
 
 // make sure this exists irl
 extern osMessageQueueId_t fdcan_rx_dispatch_queueHandle;
 extern osMessageQueueId_t can2_rx_dispatch_queueHandle;
-extern osMessageQueueId_t charger_power_setpoint_queueHandle;
 
-const osThreadAttr_t gui_can_job_runner_attributes = {
-    .name = "gui_can_job_runner",
+const osThreadAttr_t main_can_job_runner_attributes = {
+    .name = "main_can_job_runner",
     .priority = (osPriority_t)osPriorityHigh,
     .stack_size = 128 * 8};
 
 /**
  * @brief
  * FDCAN1 frames go to can2_job. FDCAN2 (main bus) frames are sorted by ID
- * type: 11-bit ev27 main-bus frames go to the ev27 RX task, 29-bit GUI frames
- * to the GUI handler.
+ * type: 11-bit ev27 main-bus frames go to the ev27 RX task, 29-bit ezfd frames
+ * (dashboard Ping, Reboot, Flash) to main_can_job_runner.
  * @param hfdcan
  * @param RxFifo0ITs
  */
@@ -78,7 +75,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan,
 
 // **************************************************
 // actual thread function
-void gui_can_job_runner(void *argument) {
+void main_can_job_runner(void *argument) {
   fdcan_msg_t msg;
   /* FDCAN2 is set up and started by ev27_can_start() in main.c */
 
@@ -87,8 +84,6 @@ void gui_can_job_runner(void *argument) {
                           osWaitForever) == osOK) {
       if (FDCAN_DFR_TARGET(msg.id) == FDCAN_EZFD_NODE_ADDR) {
         ev27_ezfd_rx(msg.id, msg.data, (uint8_t)msg.len);
-      } else {
-        gui_process_can_command(msg.id, msg.data, msg.len);
       }
     }
   }

@@ -27,7 +27,7 @@ For example, details regarding charging and passive cell balancing can be found 
 
 Details regarding the safety provisions implemented into the controller can be found [here](software/safety.md).
 
-Details regarding the communication protocol to the host computer interface can be found [here](software/interface.md).
+Details regarding the CAN messages to and from the dashboard can be found in the [ev27-can](https://github.com/DallasFormulaRacing/ev27-can) repository.
 
 Similarly, hardware-related details can be found in the `hardware` subdirectory.
 
